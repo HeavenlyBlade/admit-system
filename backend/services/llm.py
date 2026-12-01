@@ -93,7 +93,18 @@ def generate_response(matches: List[KBMatch], query: str) -> str:
             # No stop sequences — they were causing premature truncation
         )
         response = completion.choices[0].message.content.strip()
-        logger.info(f"Generated response ({len(response)} chars)")
+        finish_reason = completion.choices[0].finish_reason
+
+        # If the model ran out of tokens mid-response, append a continuation
+        # note rather than returning a truncated sentence.
+        if finish_reason == "length":
+            logger.warning("Response hit max_tokens limit — appending continuation note")
+            response += (
+                "\n\n*Para sa kumpletong impormasyon, makipag-ugnayan sa "
+                "Admissions Office: sacli.admission@gmail.com | 0985-922-8238*"
+            )
+
+        logger.info(f"Generated response ({len(response)} chars, finish_reason={finish_reason})")
         return response
 
     except Exception as e:
@@ -118,14 +129,27 @@ def generate_response_streaming(matches: List[KBMatch], query: str):
             max_tokens=MAX_TOKENS,
             top_p=0.9,
             stream=True,
-            # No stop sequences
         )
 
+        finish_reason = None
         for chunk in completion:
-            if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+            if chunk.choices:
+                delta = chunk.choices[0].delta
+                if delta and delta.content:
+                    yield delta.content
+                # Capture finish_reason from the last chunk
+                if chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
 
-        logger.info("Streaming response completed")
+        # If truncated, append a continuation note as the final token
+        if finish_reason == "length":
+            logger.warning("Streaming response hit max_tokens limit — appending continuation note")
+            yield (
+                "\n\n*Para sa kumpletong impormasyon, makipag-ugnayan sa "
+                "Admissions Office: sacli.admission@gmail.com | 0985-922-8238*"
+            )
+
+        logger.info(f"Streaming response completed (finish_reason={finish_reason})")
 
     except Exception as e:
         logger.error(f"Groq streaming API error: {str(e)}")
