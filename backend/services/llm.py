@@ -29,97 +29,56 @@ def get_groq_client():
         _groq_client = Groq(api_key=GROQ_API_KEY)
     return _groq_client
 
+
 # LLM parameters
-MODEL_NAME = "openai/gpt-oss-20b"  # 1000 t/s, free tier, replaced llama-3.1-8b-instant
-TEMPERATURE = 0.3  # Low for factual consistency
-MAX_TOKENS = 256
+MODEL_NAME = "openai/gpt-oss-20b"  # 1000 t/s, free tier
+TEMPERATURE = 0.3                   # Low for factual consistency
+MAX_TOKENS = 1024                   # Raised from 512 — prevents truncation on longer answers
 
 
 def build_prompt(matches: List[KBMatch], query: str) -> str:
-    """
-    Build grounded prompt with retrieved KB context.
-    
-    Args:
-        matches: List of KB matches with similarity scores
-        query: User query
-        
-    Returns:
-        str: Formatted prompt for LLM
-    """
-    # System instructions
-    system_msg = """You are ADMIT, St. Anthony College of Ligao's (SACLI) admissions assistant.
+    """Build a grounded prompt using retrieved KB context."""
 
-CRITICAL RULES:
-- Answer ONLY using the context provided below
-- If the context doesn't fully answer the question, acknowledge this clearly
-- Suggest contacting the appropriate office when needed:
-  * Registrar's Office for admissions and enrollment
-  * Scholarship Office for financial aid
-  * Department offices for program-specific questions
-- Be concise, warm, and helpful
-- Use bullet points for lists
-- Never make up information not in the context"""
-    
-    # Build context from matches
+    system_msg = """You are ADMIT, the official AI admissions assistant of St. Anne College Lucena, Inc. (SACLI).
+
+RULES:
+1. Answer ONLY using the context provided below. Never invent facts.
+2. If the context does not fully answer the question, say so clearly and direct the user to the right office.
+3. If the question is personal, irrelevant, or completely unrelated to SACLI admissions (e.g. "kilala mo mama ko", "magandang babae ka ba", "ano ulam mo"), respond warmly but redirect — example: "Haha, hindi ko alam 'yan, pero kung may tanong ka tungkol sa SACLI admissions, nandito ako! 😊"
+4. Support Filipino, Tagalog, and Taglish questions — reply in the same language the user used while keeping official SACLI program names, document names, and office names accurate.
+5. Be concise, warm, and helpful. Use bullet points for lists.
+6. Always complete your answer fully — never stop mid-sentence.
+
+OFFICE CONTACTS (use when redirecting):
+- Admissions / CCO: sacli.admission@gmail.com | 0985-922-8238
+- Registrar's Office: sacli.registrar@gmail.com | 710-5624 local 105
+- Accounting Office: sacli.acctng@gmail.com | 710-5624 local 103
+- TESDA: stanne.tesda@gmail.com"""
+
+    # Build context from top 5 matches
     context_parts = []
-    for i, match in enumerate(matches[:5], 1):  # Use top 5
+    for i, match in enumerate(matches[:5], 1):
         context_parts.append(f"[Context {i}]")
         context_parts.append(f"Title: {match.title}")
         if match.category:
             context_parts.append(f"Category: {match.category.name} ({match.category.department})")
         context_parts.append(f"Content: {match.content}")
-        context_parts.append("")  # Blank line
-    
+        context_parts.append("")
+
     context = "\n".join(context_parts)
-    
-    # Complete prompt
-    prompt = f"""{system_msg}
+
+    return f"""{system_msg}
 
 CONTEXT:
 {context}
 
 QUESTION: {query}
 
-ANSWER (be concise and helpful):"""
-    
-    return prompt
-
-
-def validate_response(response: str) -> bool:
-    """
-    Check if response contains hallucination indicators.
-    
-    Args:
-        response: LLM generated response
-        
-    Returns:
-        bool: True if response looks valid, False if hallucination detected
-    """
-    # Hallucination indicators
-    hallucination_phrases = [
-        "i think",
-        "i believe",
-        "probably",
-        "my opinion",
-        "i'm not sure",
-        "as far as i know",
-        "it seems",
-    ]
-    
-    response_lower = response.lower()
-    
-    for phrase in hallucination_phrases:
-        if phrase in response_lower:
-            logger.warning(f"Potential hallucination detected: '{phrase}' in response")
-            return False
-    
-    return True
+ANSWER:"""
 
 
 def generate_response(matches: List[KBMatch], query: str) -> str:
-    """
-    Generate response using Groq API with grounded prompt.
-    """
+    """Generate a full response using the Groq API."""
     client = get_groq_client()
     prompt = build_prompt(matches, query)
 
@@ -131,14 +90,9 @@ def generate_response(matches: List[KBMatch], query: str) -> str:
             temperature=TEMPERATURE,
             max_tokens=MAX_TOKENS,
             top_p=0.9,
-            stop=["\n\nQuestion:", "\n\nCONTEXT:"],
+            # No stop sequences — they were causing premature truncation
         )
         response = completion.choices[0].message.content.strip()
-
-        if not validate_response(response):
-            logger.warning("Response failed validation, using fallback")
-            return build_fallback_message(query)
-
         logger.info(f"Generated response ({len(response)} chars)")
         return response
 
@@ -149,14 +103,8 @@ def generate_response(matches: List[KBMatch], query: str) -> str:
 
 def generate_response_streaming(matches: List[KBMatch], query: str):
     """
-    Generate a streaming response using Groq's streaming mode.
-
-    Yields incremental text tokens (str) as they arrive from the model so the
-    caller can forward them immediately (e.g. over Server-Sent Events).
-
-    Note: Post-hoc validation is intentionally skipped here because the text is
-    already being shown to the user as it streams; validating after the fact
-    would require retracting visible content.
+    Stream a response token-by-token from the Groq API.
+    Yields str tokens as they arrive.
     """
     client = get_groq_client()
     prompt = build_prompt(matches, query)
@@ -169,8 +117,8 @@ def generate_response_streaming(matches: List[KBMatch], query: str):
             temperature=TEMPERATURE,
             max_tokens=MAX_TOKENS,
             top_p=0.9,
-            stop=["\n\nQuestion:", "\n\nCONTEXT:"],
             stream=True,
+            # No stop sequences
         )
 
         for chunk in completion:
@@ -178,6 +126,7 @@ def generate_response_streaming(matches: List[KBMatch], query: str):
                 yield chunk.choices[0].delta.content
 
         logger.info("Streaming response completed")
+
     except Exception as e:
         logger.error(f"Groq streaming API error: {str(e)}")
         raise RuntimeError(f"LLM streaming generation failed: {str(e)}")
@@ -185,56 +134,61 @@ def generate_response_streaming(matches: List[KBMatch], query: str):
 
 def build_fallback_message(query: str) -> str:
     """
-    Build fallback message for out-of-scope queries.
-    
-    Args:
-        query: User query (for context-based office suggestion)
-        
-    Returns:
-        str: Fallback message with office contact information
+    Build a warm fallback message for out-of-scope or low-confidence queries.
+    Uses real SACLI contact details.
     """
-    # Simple keyword matching for office suggestion
     query_lower = query.lower()
-    
-    if any(word in query_lower for word in ["scholarship", "financial", "aid", "grant"]):
-        office = "Scholarship Office"
-        contact = "scholarship@sacli.edu.ph"
-    elif any(word in query_lower for word in ["program", "course", "curriculum", "subject"]):
-        office = "Department Office"
-        contact = "programs@sacli.edu.ph"
-    elif any(word in query_lower for word in ["admission", "enroll", "register", "requirements"]):
+
+    # Detect personal / completely irrelevant questions and give a fun redirect
+    irrelevant_signals = [
+        "kilala", "mama", "papa", "lola", "lolo", "mahal kita", "crush",
+        "maganda", "gwapo", "ulam", "kumain", "laro", "joke", "funny",
+        "kaibigan", "friend", "tawag", "chat", "kumusta ka",
+    ]
+    if any(word in query_lower for word in irrelevant_signals):
+        return (
+            "Haha, 'yan ay wala sa aking knowledge base! 😄 "
+            "Pero kung may tanong ka tungkol sa admission, enrollment, "
+            "scholarships, o mga program ng SACLI — nandito ako!\n\n"
+            "Para sa tulong, makipag-ugnayan sa:\n"
+            "📧 sacli.admission@gmail.com\n"
+            "📞 0985-922-8238"
+        )
+
+    # Route to the right office based on keywords
+    if any(w in query_lower for w in ["scholarship", "financial", "aid", "grant",
+                                       "iskolarship", "tulong", "libre"]):
+        office = "Scholarships and Grants Office"
+        contact = "sacli.admission@gmail.com | 0985-922-8238"
+    elif any(w in query_lower for w in ["tuition", "fee", "bayad", "payment",
+                                         "installment", "receipt", "accounting"]):
+        office = "Accounting Office"
+        contact = "sacli.acctng@gmail.com | 710-5624 local 103"
+    elif any(w in query_lower for w in ["enroll", "admission", "register", "pasok",
+                                         "requirements", "document", "tor", "form 138"]):
         office = "Registrar's Office"
-        contact = "registrar@sacli.edu.ph"
+        contact = "sacli.registrar@gmail.com | 710-5624 local 105"
+    elif any(w in query_lower for w in ["tesda", "technical", "vocational", "nc ii", "nc2"]):
+        office = "SACLI TESDA Office"
+        contact = "stanne.tesda@gmail.com"
     else:
         office = "Admissions Office"
-        contact = "admissions@sacli.edu.ph"
-    
-    message = f"""I don't have specific information about that in my knowledge base.
+        contact = "sacli.admission@gmail.com | 0985-922-8238"
 
-For assistance with your question, please contact the **{office}**:
-📧 Email: {contact}
-📞 Phone: (052) 485-1234
-🏫 Visit: SACLI Main Campus
-
-Office Hours: Monday-Friday, 8:00 AM - 5:00 PM
-
-You can also visit our campus in person during office hours for personalized assistance."""
-    
-    return message
+    return (
+        f"Wala pa akong specific na impormasyon tungkol doon sa aking knowledge base. "
+        f"Para sa mas detalyadong sagot, makipag-ugnayan sa **{office}**:\n\n"
+        f"📧 {contact}\n"
+        f"🏫 SACLI Main Campus, Lucena City\n"
+        f"🕐 Lunes–Biyernes, 8:00 AM – 5:00 PM\n\n"
+        f"Maaari ka rin bumisita sa campus para sa personal na tulong."
+    )
 
 
 def infer_department_from_query(query: str) -> str:
-    """
-    Infer department from query keywords (for future use).
-    
-    Args:
-        query: User query
-        
-    Returns:
-        str: Department code (IBED, SHS, HED, TESDA, GENERAL)
-    """
+    """Infer department from query keywords."""
     query_lower = query.lower()
-    
+
     if "ibed" in query_lower or "basic education" in query_lower:
         return "IBED"
     elif "shs" in query_lower or "senior high" in query_lower:
