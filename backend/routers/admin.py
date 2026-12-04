@@ -217,7 +217,7 @@ async def update_kb_entry(
             kb_entry.is_active = request.is_active
         
         kb_entry.updated_by = current_admin["user_id"]
-        kb_entry.updated_at = datetime.now(timezone.utc)
+        kb_entry.updated_at = datetime.utcnow()
         
         await db.refresh(kb_entry, ["category"])
         await db.commit()
