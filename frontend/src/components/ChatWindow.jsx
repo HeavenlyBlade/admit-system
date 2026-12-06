@@ -7,6 +7,7 @@ import MessageBubble from './MessageBubble';
 import TypingIndicator from './TypingIndicator';
 import QuickReplyButtons from './QuickReplyButtons';
 import HistorySidebar from './HistorySidebar';
+import AdmissionsToolsModal from './AdmissionsToolsModal';
 import { sendMessage, sendMessageStream } from '../api/chatApi';
 import { getSession } from '../api/sessionsApi';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +19,8 @@ const ChatWindow = ({ backButton }) => {
   const [sessionId, setSessionId] = useState(null);
   const [error, setError] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   // Stream responses token-by-token via SSE; can be toggled off to use the
   // regular (non-streaming) /api/chat endpoint.
   const [useStreaming, setUseStreaming] = useState(true);
@@ -27,7 +30,7 @@ const ChatWindow = ({ backButton }) => {
   );
   const messagesEndRef = useRef(null);
 
-  const { user, token, refreshUser } = useAuth();
+  const { user, token, logout, refreshUser } = useAuth();
 
   // On mount: restore session or create new; also handle ?token= from OAuth redirect
   useEffect(() => {
@@ -115,6 +118,8 @@ const ChatWindow = ({ backButton }) => {
                     wasFallback: doneMeta.was_fallback,
                     matchedKbIds: doneMeta.matched_kb_ids,
                     sources: doneMeta.matched_kb_titles || [],
+                    detailedSources: doneMeta.sources || [],
+                    confidence: doneMeta.confidence ?? null,
                   }
                 : m
             ));
@@ -164,6 +169,8 @@ const ChatWindow = ({ backButton }) => {
         wasFallback: response.was_fallback,
         matchedKbIds: response.matched_kb_ids,
         sources: response.matched_kb_titles || [],
+        detailedSources: response.sources || [],
+        confidence: response.confidence ?? null,
       };
       setMessages((prev) => [...prev, botMessage]);
     } catch (err) {
@@ -190,6 +197,26 @@ const ChatWindow = ({ backButton }) => {
       e.preventDefault();
       handleSendMessage();
     }
+  };
+
+  const handleVoiceInput = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+    if (isListening) return;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-PH';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    setIsListening(true);
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInputText((prev) => (prev ? `${prev} ${transcript}` : transcript).slice(0, 500));
+      }
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+    recognition.start();
   };
 
   async function handleSessionSelect(session) {
@@ -276,6 +303,16 @@ const ChatWindow = ({ backButton }) => {
               </p>
             </div>
 
+            {/* SACLI Admissions Tools button */}
+            <button
+              onClick={() => setToolsOpen(true)}
+              className="px-3 h-8 rounded-full border border-yellow-400/40 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-200 text-xs font-semibold flex items-center gap-1.5 transition-colors flex-shrink-0"
+              aria-label="Open Admissions Tools"
+              title="Enrollment Checklist, Tuition Estimator, Course Matcher & Doc Check"
+            >
+              <span>Tools</span>
+            </button>
+
             {/* New Chat button — before history button */}
             <button
               onClick={handleNewChat}
@@ -288,23 +325,44 @@ const ChatWindow = ({ backButton }) => {
               </svg>
             </button>
 
+            {/* User Info & Logout */}
+            {user && (
+              <div className="flex items-center gap-2">
+                <div className="hidden sm:flex flex-col items-end">
+                  <span className="text-white/90 text-sm font-medium">{user.username}</span>
+                  {user.education_level && (
+                    <span className="text-yellow-300/80 text-xs capitalize">
+                      {user.education_level.replace('_', ' ')}
+                    </span>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    if (confirm('Are you sure you want to logout?')) {
+                      logout();
+                      window.location.href = '/login';
+                    }
+                  }}
+                  className="w-8 h-8 rounded-full border border-red-400/40 bg-red-500/20 hover:bg-red-500/30 flex items-center justify-center transition-colors flex-shrink-0"
+                  aria-label="Logout"
+                  title="Logout"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-red-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                  </svg>
+                </button>
+              </div>
+            )}
+
             {/* History button — right side of header */}
             <button
               onClick={() => setSidebarOpen(true)}
               className="w-8 h-8 rounded-full border border-white/10 hover:bg-white/10 flex items-center justify-center transition-colors flex-shrink-0"
               aria-label="Conversation history"
             >
-              {user?.avatar_url ? (
-                <img
-                  src={user.avatar_url}
-                  alt={user.name}
-                  className="w-7 h-7 rounded-full object-cover"
-                />
-              ) : (
-                <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-white/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              )}
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 text-white/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
             </button>
           </div>
         </div>
@@ -339,14 +397,22 @@ const ChatWindow = ({ backButton }) => {
               </div>
             )}
 
-            {messages.map((message) => (
-              <MessageBubble
-                key={message.id}
-                message={message}
-                user={message.sender === 'user' ? user : null}
-                sources={message.sources}
-              />
-            ))}
+            {messages.map((message, idx) => {
+              const prevUserMsg =
+                message.sender === 'bot' && idx > 0 && messages[idx - 1]?.sender === 'user'
+                  ? messages[idx - 1].content
+                  : '';
+              return (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  user={message.sender === 'user' ? user : null}
+                  sources={message.sources}
+                  sessionId={sessionId}
+                  userQuery={prevUserMsg}
+                />
+              );
+            })}
 
             {isLoading && <TypingIndicator />}
             <div ref={messagesEndRef} />
@@ -381,6 +447,25 @@ const ChatWindow = ({ backButton }) => {
                 maxLength={500}
                 className="flex-1 px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-yellow-400/60 disabled:opacity-50 transition"
               />
+              {(typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)) && (
+                <button
+                  type="button"
+                  onClick={handleVoiceInput}
+                  disabled={isLoading}
+                  className={`px-3 py-3 rounded-xl border transition-all flex-shrink-0 ${
+                    isListening
+                      ? 'bg-red-500/30 border-red-400 text-red-200 animate-pulse'
+                      : 'bg-white/10 border-white/20 text-white/70 hover:text-white hover:bg-white/20'
+                  }`}
+                  title={isListening ? 'Listening...' : 'Speak your question'}
+                  aria-label="Voice input"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                  </svg>
+                </button>
+              )}
               <button
                 onClick={() => handleSendMessage()}
                 disabled={isLoading || !inputText.trim()}
@@ -419,6 +504,13 @@ const ChatWindow = ({ backButton }) => {
         onSessionSelect={handleSessionSelect}
         currentSessionId={sessionId}
         onNewChat={handleNewChat}
+      />
+
+      {/* SACLI Admissions Copilot Tools Modal */}
+      <AdmissionsToolsModal
+        isOpen={toolsOpen}
+        onClose={() => setToolsOpen(false)}
+        onAskAdmit={(q) => handleSendMessage(q)}
       />
     </>
   );

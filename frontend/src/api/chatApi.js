@@ -3,6 +3,7 @@
  * Handles communication with backend chat endpoints
  */
 import axios from 'axios';
+import { authService } from '../services/authService';
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
@@ -18,23 +19,43 @@ const apiClient = axios.create({
   },
 });
 
+// Request interceptor to add JWT token
+apiClient.interceptors.request.use(
+  (config) => {
+    const token = authService.getToken();
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Response interceptor to handle 401 errors
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      // Clear token and redirect to login
+      authService.logout();
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
 /**
  * Send message to chat endpoint
  * @param {string} message - User message
  * @param {string|null} sessionId - Optional session ID for conversation tracking
- * @param {string|null} token - Optional JWT for authenticated requests
+ * @param {string|null} token - Optional JWT for authenticated requests (deprecated - use interceptor)
  * @returns {Promise<Object>} Chat response with bot message and metadata
  */
 export const sendMessage = async (message, sessionId = null, token = null) => {
   try {
-    const headers = {};
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
     const response = await apiClient.post(
       '/api/chat',
-      { message, session_id: sessionId },
-      { headers }
+      { message, session_id: sessionId }
     );
     // Normalize the response so callers always see matched_kb_titles,
     // even if an older backend omits the field.
@@ -42,6 +63,8 @@ export const sendMessage = async (message, sessionId = null, token = null) => {
       ...response.data,
       matched_kb_ids: response.data.matched_kb_ids || [],
       matched_kb_titles: response.data.matched_kb_titles || [],
+      sources: response.data.sources || [],
+      confidence: response.data.confidence ?? null,
     };
   } catch (error) {
     console.error('Error sending message:', error);
@@ -63,7 +86,7 @@ export const sendMessage = async (message, sessionId = null, token = null) => {
  *
  * @param {string} message - User message
  * @param {string|null} sessionId - Optional session ID for conversation tracking
- * @param {string|null} token - Optional JWT for authenticated requests
+ * @param {string|null} token - Optional JWT for authenticated requests (deprecated - use authService)
  * @param {(text: string) => void} onToken - Called for each streamed token
  * @param {(metadata: Object) => void} onDone - Called with the final metadata
  * @returns {Promise<Object>} Final metadata payload
@@ -76,8 +99,9 @@ export const sendMessageStream = async (
   onDone
 ) => {
   const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const authToken = token || authService.getToken();
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
   }
 
   const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
@@ -85,6 +109,12 @@ export const sendMessageStream = async (
     headers,
     body: JSON.stringify({ message, session_id: sessionId }),
   });
+
+  if (response.status === 401) {
+    authService.logout();
+    window.location.href = '/login';
+    throw new Error('Unauthorized');
+  }
 
   if (!response.ok || !response.body) {
     throw new Error('Failed to start streaming response');
@@ -134,6 +164,8 @@ export const sendMessageStream = async (
           ...payload,
           matched_kb_ids: payload.matched_kb_ids || [],
           matched_kb_titles: payload.matched_kb_titles || [],
+          sources: payload.sources || [],
+          confidence: payload.confidence ?? null,
         };
         onDone?.(metadata);
         return metadata;
@@ -156,6 +188,14 @@ export const getQuickReplies = async () => {
     console.error('Error fetching quick replies:', error);
     return [];
   }
+};
+
+/**
+ * Submit an office handoff inquiry ticket when ADMIT cannot answer a query
+ */
+export const submitTicket = async (payload) => {
+  const response = await apiClient.post('/api/tickets', payload);
+  return response.data;
 };
 
 export default apiClient;

@@ -1,11 +1,10 @@
 /**
- * AuthContext — provides Google OAuth user state across the app.
+ * AuthContext — provides user authentication state across the app.
  */
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
-
-const API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -13,7 +12,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const refreshUser = useCallback(async () => {
-    const stored = localStorage.getItem('admit_user_token');
+    const stored = authService.getToken();
     if (!stored) {
       setUser(null);
       setToken(null);
@@ -25,14 +24,14 @@ export function AuthProvider({ children }) {
     try {
       const payload = JSON.parse(atob(stored.split('.')[1]));
       if (payload.exp && Date.now() / 1000 > payload.exp) {
-        localStorage.removeItem('admit_user_token');
+        authService.logout();
         setUser(null);
         setToken(null);
         setLoading(false);
         return;
       }
     } catch {
-      localStorage.removeItem('admit_user_token');
+      authService.logout();
       setUser(null);
       setToken(null);
       setLoading(false);
@@ -41,15 +40,16 @@ export function AuthProvider({ children }) {
 
     // Verify with backend /me
     try {
-      const res = await fetch(`${API_URL}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${stored}` },
-      });
-      if (!res.ok) throw new Error('Token rejected');
-      const data = await res.json();
-      setToken(stored);
-      setUser(data);
+      const data = await authService.getCurrentUser();
+      if (!data) {
+        setUser(null);
+        setToken(null);
+      } else {
+        setToken(stored);
+        setUser(data);
+      }
     } catch {
-      localStorage.removeItem('admit_user_token');
+      authService.logout();
       setUser(null);
       setToken(null);
     } finally {
@@ -62,20 +62,40 @@ export function AuthProvider({ children }) {
     refreshUser();
   }, [refreshUser]);
 
-  function login() {
-    window.location.href = `${API_URL}/api/auth/google`;
+  function login(username, password, rememberMe) {
+    return authService.login(username, password, rememberMe).then((data) => {
+      setToken(data.access_token);
+      setUser(data.user);
+      return data;
+    });
   }
 
   function logout() {
-    localStorage.removeItem('admit_user_token');
+    authService.logout();
     setUser(null);
     setToken(null);
+  }
+
+  function updateProfile(education_level) {
+    return authService.updateProfile(education_level).then((updatedUser) => {
+      setUser(updatedUser);
+      return updatedUser;
+    });
   }
 
   const isAuthenticated = Boolean(user);
 
   return (
-    <AuthContext.Provider value={{ user, token, isAuthenticated, login, logout, refreshUser, loading }}>
+    <AuthContext.Provider value={{ 
+      user, 
+      token, 
+      isAuthenticated, 
+      login, 
+      logout, 
+      updateProfile,
+      refreshUser, 
+      loading 
+    }}>
       {children}
     </AuthContext.Provider>
   );
