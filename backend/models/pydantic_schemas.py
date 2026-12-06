@@ -18,6 +18,16 @@ class ChatRequest(BaseModel):
     session_id: Optional[UUID] = Field(None, description="Session ID for conversation tracking")
 
 
+class SourceCitation(BaseModel):
+    """Grounded knowledge base source citation returned with bot responses"""
+    id: int
+    title: str
+    category_name: Optional[str] = None
+    department: Optional[str] = None
+    similarity_score: float = 0.0
+    snippet: str = ""
+
+
 class ChatResponse(BaseModel):
     """Response schema for POST /api/chat"""
     response: str = Field(..., description="Bot response message")
@@ -25,6 +35,8 @@ class ChatResponse(BaseModel):
     was_fallback: bool = Field(..., description="True if response was fallback redirect")
     matched_kb_ids: List[int] = Field(default_factory=list, description="KB entry IDs used in response")
     matched_kb_titles: List[str] = Field(default_factory=list, description="Human-readable KB titles used in response")
+    sources: List[SourceCitation] = Field(default_factory=list, description="Detailed KB citations with confidence scores")
+    confidence: Optional[float] = Field(None, description="Best retrieval similarity score (0.0-1.0)")
 
 
 class QuickReply(BaseModel):
@@ -32,6 +44,63 @@ class QuickReply(BaseModel):
     id: int
     name: str
     query: str
+
+
+# ============================================================================
+# User Authentication Schemas
+# ============================================================================
+
+class UserCreate(BaseModel):
+    """Request schema for POST /api/auth/register"""
+    username: str = Field(..., min_length=3, max_length=50, description="Username (alphanumeric + underscore)")
+    password: str = Field(..., min_length=6, description="Password (minimum 6 characters)")
+    email: Optional[str] = Field(None, max_length=100, description="Email (optional)")
+    
+    @field_validator('username')
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        if not v.replace('_', '').isalnum():
+            raise ValueError('Username must contain only alphanumeric characters and underscores')
+        return v
+
+
+class UserLogin(BaseModel):
+    """Request schema for POST /api/auth/login"""
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=6)
+
+
+class UserResponse(BaseModel):
+    """User information response"""
+    id: int
+    username: str
+    email: Optional[str]
+    education_level: Optional[str]
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class Token(BaseModel):
+    """JWT token response with user info"""
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+class ProfileUpdate(BaseModel):
+    """Request schema for PUT /api/auth/profile"""
+    education_level: Optional[str] = Field(None, description="Education level: preschool, elementary, junior_high, senior_high, college, visitor")
+    
+    @field_validator('education_level')
+    @classmethod
+    def validate_education_level(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            allowed = ['preschool', 'elementary', 'junior_high', 'senior_high', 'college', 'visitor']
+            if v not in allowed:
+                raise ValueError(f'Education level must be one of: {", ".join(allowed)}')
+        return v
 
 
 # ============================================================================

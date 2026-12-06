@@ -11,7 +11,7 @@ import uuid
 
 from db.database import get_db
 from models.schemas import Conversation, Message, User
-from routers.auth import get_optional_user
+from auth.dependencies import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +21,9 @@ router = APIRouter(tags=["Sessions"])
 @router.get("/sessions")
 async def list_sessions(
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Return all conversation sessions for the authenticated user."""
-    if not current_user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-
     try:
         # Fetch all conversations for this user
         result = await db.execute(
@@ -78,11 +75,9 @@ async def list_sessions(
 async def get_session(
     session_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
 ):
     """Return full message history for a conversation session."""
-    if not current_user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
 
     # Cast string path param to uuid.UUID so asyncpg matches the UUID column correctly
     try:

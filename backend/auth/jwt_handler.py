@@ -37,13 +37,14 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None, days: Optional[int] = None) -> str:
     """
     Create JWT access token.
     
     Args:
         data: Payload data (should include 'sub' for subject)
         expires_delta: Optional custom expiration time
+        days: Optional expiration in days (overrides hours if provided)
         
     Returns:
         str: Encoded JWT token
@@ -52,6 +53,8 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
+    elif days:
+        expire = datetime.now(timezone.utc) + timedelta(days=days)
     else:
         expire = datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
     

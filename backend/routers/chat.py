@@ -13,11 +13,12 @@ import os
 import json
 
 from db.database import get_db, get_db_context
-from models.pydantic_schemas import ChatRequest, ChatResponse, QuickReply
+from models.pydantic_schemas import ChatRequest, ChatResponse, QuickReply, SourceCitation
 from models.schemas import Conversation, Message, User
 from services.retrieval import retrieve_relevant_context
 from services.llm import generate_response, generate_response_streaming, build_fallback_message
-from routers.auth import get_optional_user
+from services.guardrails import check_prompt_injection, redact_pii
+from auth.dependencies import get_optional_user
 
 # RA 10173 compliance note: conversation logs are stored. Before production
 # deployment, add: (1) a privacy notice shown to users on first chat, (2) a
@@ -43,6 +44,30 @@ limiter = Limiter(key_func=get_remote_address)
 def _sse_event(payload: dict) -> bytes:
     """Serialize a payload dict as a single Server-Sent Events data frame."""
     return f"data: {json.dumps(payload)}\n\n".encode("utf-8")
+
+
+def _build_citations(matches) -> tuple[list[SourceCitation], Optional[float]]:
+    """Build SourceCitation objects and top confidence score from KBMatch list."""
+    if not matches:
+        return [], None
+    citations = []
+    for match in matches:
+        content = getattr(match, "content", "") or ""
+        snippet = (content[:160] + "...") if len(content) > 160 else content
+        category = getattr(match, "category", None)
+        score = float(getattr(match, "similarity_score", 0.0) or 0.0)
+        citations.append(
+            SourceCitation(
+                id=match.id,
+                title=match.title,
+                category_name=category.name if category else None,
+                department=category.department if category else None,
+                similarity_score=round(score, 3),
+                snippet=snippet,
+            )
+        )
+    top_conf = round(float(getattr(matches[0], "similarity_score", 0.0) or 0.0), 3)
+    return citations, top_conf
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -89,16 +114,40 @@ async def chat(
             # Associate existing anonymous conversation with the now-logged-in user
             conversation.user_id = current_user.id
         
-        # 2. Log user message
+        # 2. Log user message (with PII redaction for R.A. 10173 compliance)
         user_message = Message(
             conversation_id=conversation.id,
             sender="user",
-            content=chat_request.message,
+            content=redact_pii(chat_request.message),
             matched_kb_ids=None,
             was_fallback=False
         )
         db.add(user_message)
-        
+
+        # 2b. Prompt-injection guardrail check
+        is_blocked, guardrail_reply = check_prompt_injection(chat_request.message)
+        if is_blocked:
+            logger.warning("Blocked prompt-injection attempt in /api/chat")
+            db.add(
+                Message(
+                    conversation_id=conversation.id,
+                    sender="bot",
+                    content=guardrail_reply,
+                    matched_kb_ids=[],
+                    was_fallback=True,
+                )
+            )
+            await db.commit()
+            return ChatResponse(
+                response=guardrail_reply,
+                session_id=session_id,
+                was_fallback=True,
+                matched_kb_ids=[],
+                matched_kb_titles=[],
+                sources=[],
+                confidence=0.0,
+            )
+
         # 3. RAG Pipeline: Retrieval
         logger.info(f"Processing query: '{chat_request.message[:100]}...'")
         matches, is_high_confidence = await retrieve_relevant_context(
@@ -112,6 +161,7 @@ async def chat(
                 response_text = generate_response(matches, chat_request.message)
                 matched_kb_ids = [match.id for match in matches]
                 matched_kb_titles = [match.title for match in matches]
+                sources, confidence = _build_citations(matches)
                 was_fallback = False
                 logger.info("Generated LLM response")
             except Exception as e:
@@ -119,12 +169,14 @@ async def chat(
                 response_text = build_fallback_message(chat_request.message)
                 matched_kb_ids = []
                 matched_kb_titles = []
+                sources, confidence = [], 0.0
                 was_fallback = True
         else:
             # Low confidence - use fallback
             response_text = build_fallback_message(chat_request.message)
             matched_kb_ids = []
             matched_kb_titles = []
+            sources, confidence = [], 0.0
             was_fallback = True
             logger.info("Low confidence, using fallback response")
         
@@ -148,6 +200,8 @@ async def chat(
             was_fallback=was_fallback,
             matched_kb_ids=matched_kb_ids,
             matched_kb_titles=matched_kb_titles,
+            sources=sources,
+            confidence=confidence,
         )
         
     except Exception as e:
@@ -210,33 +264,26 @@ async def chat_stream(
         elif current_user and conversation.user_id is None:
             conversation.user_id = current_user.id
 
-        # 2. Log the user message BEFORE streaming starts
+        # 2. Log the user message BEFORE streaming starts (with PII redaction)
         user_message = Message(
             conversation_id=conversation.id,
             sender="user",
-            content=chat_request.message,
+            content=redact_pii(chat_request.message),
             matched_kb_ids=None,
             was_fallback=False,
         )
         db.add(user_message)
 
-        # 3. RAG Pipeline: Retrieval
-        matches, is_high_confidence = await retrieve_relevant_context(
-            db, chat_request.message, top_k=5
-        )
-
-        # 4. Decide fallback vs. streaming generation
-        if is_high_confidence and matches:
-            matched_kb_ids = [match.id for match in matches]
-            matched_kb_titles = [match.title for match in matches]
-            was_fallback = False
-            response_text = None  # will be produced by the stream
-        else:
-            response_text = build_fallback_message(chat_request.message)
+        # 2b. Prompt-injection guardrail check
+        is_blocked, guardrail_reply = check_prompt_injection(chat_request.message)
+        if is_blocked:
+            logger.warning("Blocked prompt-injection attempt in /api/chat/stream")
+            matches = []
+            response_text = guardrail_reply
             matched_kb_ids = []
             matched_kb_titles = []
+            sources, confidence = [], 0.0
             was_fallback = True
-            # Fallback is static - log the bot message now, before streaming
             db.add(
                 Message(
                     conversation_id=conversation.id,
@@ -246,6 +293,35 @@ async def chat_stream(
                     was_fallback=True,
                 )
             )
+        else:
+            # 3. RAG Pipeline: Retrieval
+            matches, is_high_confidence = await retrieve_relevant_context(
+                db, chat_request.message, top_k=5
+            )
+
+            # 4. Decide fallback vs. streaming generation
+            if is_high_confidence and matches:
+                matched_kb_ids = [match.id for match in matches]
+                matched_kb_titles = [match.title for match in matches]
+                sources, confidence = _build_citations(matches)
+                was_fallback = False
+                response_text = None  # will be produced by the stream
+            else:
+                response_text = build_fallback_message(chat_request.message)
+                matched_kb_ids = []
+                matched_kb_titles = []
+                sources, confidence = [], 0.0
+                was_fallback = True
+                # Fallback is static - log the bot message now, before streaming
+                db.add(
+                    Message(
+                        conversation_id=conversation.id,
+                        sender="bot",
+                        content=response_text,
+                        matched_kb_ids=[],
+                        was_fallback=True,
+                    )
+                )
 
         # Commit user message (and fallback bot message if applicable)
         await db.commit()
@@ -283,6 +359,8 @@ async def chat_stream(
                     "was_fallback": True,
                     "matched_kb_ids": [],
                     "matched_kb_titles": [],
+                    "sources": [],
+                    "confidence": 0.0,
                 })
             else:
                 full_text = ""
@@ -311,6 +389,8 @@ async def chat_stream(
                     "was_fallback": False,
                     "matched_kb_ids": matched_kb_ids,
                     "matched_kb_titles": matched_kb_titles,
+                    "sources": [s.model_dump() for s in sources],
+                    "confidence": confidence,
                 })
         except Exception as e:
             logger.error(f"Streaming response error: {str(e)}")

@@ -12,22 +12,22 @@ from db.database import Base
 
 
 class User(Base):
-    """Google OAuth user accounts"""
+    """User accounts with username/password authentication"""
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    google_id = Column(String(255), unique=True, nullable=False)
-    email = Column(String(255), unique=True, nullable=False)
-    name = Column(String(255), nullable=False)
-    avatar_url = Column(String(512), nullable=True)
+    username = Column(String(50), unique=True, nullable=False)
+    email = Column(String(100), unique=True, nullable=True)
+    password_hash = Column(String(255), nullable=False)
+    education_level = Column(String(50), nullable=True)  # preschool, elementary, junior_high, senior_high, college, visitor
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-    last_login = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     # Relationship
     conversations = relationship("Conversation", back_populates="user")
 
     def __repr__(self):
-        return f"<User(id={self.id}, email='{self.email}', name='{self.name}')>"
+        return f"<User(id={self.id}, username='{self.username}', email='{self.email}')>"
 
 
 class KBCategory(Base):
@@ -125,3 +125,21 @@ class Message(Base):
     
     def __repr__(self):
         return f"<Message(id={self.id}, sender='{self.sender}', was_fallback={self.was_fallback})>"
+
+
+class InquiryTicket(Base):
+    """Office handoff tickets submitted when ADMIT cannot answer a query"""
+    __tablename__ = "inquiry_tickets"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(UUID(as_uuid=True), nullable=True)
+    target_office = Column(String(100), nullable=False)
+    user_query = Column(Text, nullable=False)
+    applicant_name = Column(String(150), nullable=True)
+    contact_email = Column(String(255), nullable=True)
+    status = Column(String(20), default="open", nullable=False)  # open | in_progress | resolved
+    admin_notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    def __repr__(self):
+        return f"<InquiryTicket(id={self.id}, office='{self.target_office}', status='{self.status}')>"

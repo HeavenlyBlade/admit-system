@@ -1,194 +1,202 @@
 """
-Google OAuth router for ADMIT system.
-Handles Google sign-in, callback, and current-user endpoint.
+User authentication router for ADMIT system.
+Handles username/password registration, login, and profile management.
 """
-import os
-import httpx
 import logging
-from urllib.parse import urlencode
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import RedirectResponse
-from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from itsdangerous import TimestampSigner, SignatureExpired, BadSignature
-
 from db.database import get_db
 from models.schemas import User
-from auth.jwt_handler import create_access_token, decode_token
+from models.pydantic_schemas import UserCreate, UserLogin, Token, UserResponse, ProfileUpdate
+from auth.jwt_handler import create_access_token, hash_password, verify_password
+from auth.dependencies import get_current_user
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["Auth"])
-
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
-GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
-BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
-GOOGLE_STATE_SECRET = os.getenv("GOOGLE_STATE_SECRET", "changeme-state-secret")
-
-GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
-GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
-
-# Optional OAuth2 bearer — auto_error=False so unauthenticated requests return None
-oauth2_scheme_optional = OAuth2PasswordBearer(
-    tokenUrl="/api/auth/token",
-    auto_error=False
-)
+router = APIRouter(tags=["User Auth"])
 
 
-async def get_optional_user(
-    token: Optional[str] = Depends(oauth2_scheme_optional),
-    db: AsyncSession = Depends(get_db),
-) -> Optional[User]:
-    """
-    Dependency that returns the User ORM object if a valid Bearer token is
-    provided, or None if there is no token or the token is invalid.
-    Never raises — always returns None on any error.
-    """
-    if not token:
-        return None
-    try:
-        payload = decode_token(token)
-        user_id = int(payload.get("sub", 0))
-        if not user_id:
-            return None
-        result = await db.execute(select(User).where(User.id == user_id))
-        return result.scalars().first()
-    except Exception:
-        return None
-
-
-
-@router.get("/google")
-async def google_login():
-    """Redirect user to Google OAuth consent screen."""
-    signer = TimestampSigner(GOOGLE_STATE_SECRET)
-    state = signer.sign("oauth").decode()
-
-    params = urlencode({
-        "client_id": GOOGLE_CLIENT_ID,
-        "redirect_uri": f"{BACKEND_URL}/api/auth/google/callback",
-        "response_type": "code",
-        "scope": "openid email profile",
-        "state": state,
-    })
-
-    logger.info(f"OAuth login: redirect_uri={BACKEND_URL}/api/auth/google/callback, client_id_set={bool(GOOGLE_CLIENT_ID)}, secret_set={bool(GOOGLE_CLIENT_SECRET)}, state_secret_len={len(GOOGLE_STATE_SECRET)}")
-    return RedirectResponse(url=f"{GOOGLE_AUTH_URL}?{params}")
-
-
-@router.get("/google/callback")
-async def google_callback(
-    code: str,
-    state: str,
+@router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
+async def register(
+    user_data: UserCreate,
     db: AsyncSession = Depends(get_db),
 ):
-    """Handle Google OAuth callback, upsert user, issue JWT, redirect to frontend."""
-    # 1. Verify state
-    signer = TimestampSigner(GOOGLE_STATE_SECRET)
+    """
+    Register a new user with username and password.
+    Returns JWT token and user information.
+    """
     try:
-        signer.unsign(state, max_age=600)
-    except (SignatureExpired, BadSignature) as e:
-        logger.error(f"State verification failed: {e!r} | state={state!r} | secret_len={len(GOOGLE_STATE_SECRET)}")
-        raise HTTPException(status_code=400, detail=f"Invalid or expired OAuth state: {str(e)}")
+        # Check if username already exists
+        result = await db.execute(select(User).where(User.username == user_data.username))
+        if result.scalars().first():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Username already registered"
+            )
+        
+        # Check if email already exists (if provided)
+        if user_data.email:
+            result = await db.execute(select(User).where(User.email == user_data.email))
+            if result.scalars().first():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Email already registered"
+                )
+        
+        # Create new user
+        hashed_password = hash_password(user_data.password)
+        new_user = User(
+            username=user_data.username,
+            email=user_data.email,
+            password_hash=hashed_password,
+            education_level=None,
+        )
+        
+        db.add(new_user)
+        await db.flush()
+        await db.refresh(new_user)
+        
+        # Create JWT token (7-day expiration)
+        access_token = create_access_token(
+            data={"sub": str(new_user.id)},
+            days=7
+        )
+        
+        logger.info(f"New user registered: {new_user.username} (id={new_user.id})")
+        
+        return Token(
+            access_token=access_token,
+            token_type="bearer",
+            user=UserResponse(
+                id=new_user.id,
+                username=new_user.username,
+                email=new_user.email,
+                education_level=new_user.education_level,
+                created_at=new_user.created_at,
+            )
+        )
+        
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Unexpected state error: {e!r}")
-        raise HTTPException(status_code=400, detail=f"State error: {str(e)}")
-
-    # 2. Exchange code for access token
-    async with httpx.AsyncClient() as client:
-        token_resp = await client.post(
-            GOOGLE_TOKEN_URL,
-            data={
-                "code": code,
-                "client_id": GOOGLE_CLIENT_ID,
-                "client_secret": GOOGLE_CLIENT_SECRET,
-                "redirect_uri": f"{BACKEND_URL}/api/auth/google/callback",
-                "grant_type": "authorization_code",
-            },
+        logger.error(f"Registration error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Registration failed: {str(e)}"
         )
-        token_data = token_resp.json()
-        access_token = token_data.get("access_token")
-        if not access_token:
-            logger.error("Google token exchange failed: %s", token_data)
-            raise HTTPException(status_code=400, detail="Failed to obtain access token from Google")
-
-        # 3. Fetch user info
-        userinfo_resp = await client.get(
-            GOOGLE_USERINFO_URL,
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
-        userinfo = userinfo_resp.json()
-
-    google_id = userinfo.get("sub")
-    email = userinfo.get("email")
-    name = userinfo.get("name", email)
-    avatar_url = userinfo.get("picture")
-
-    if not google_id or not email:
-        raise HTTPException(status_code=400, detail="Incomplete user info from Google")
-
-    # 4. Upsert user
-    result = await db.execute(select(User).where(User.google_id == google_id))
-    user = result.scalars().first()
-
-    if user:
-        user.name = name
-        user.avatar_url = avatar_url
-        user.last_login = datetime.now(timezone.utc)
-    else:
-        user = User(
-            google_id=google_id,
-            email=email,
-            name=name,
-            avatar_url=avatar_url,
-        )
-        db.add(user)
-
-    await db.flush()
-    await db.commit()
-    await db.refresh(user)
-
-    # 5. Create JWT
-    jwt_token = create_access_token({
-        "sub": str(user.id),
-        "email": user.email,
-        "name": user.name,
-        "avatar_url": user.avatar_url,
-    })
-
-    # 6. Redirect to frontend with token
-    return RedirectResponse(url=f"{FRONTEND_URL}/chat?token={jwt_token}")
 
 
-@router.get("/me")
-async def get_me(
-    token: Optional[str] = Depends(oauth2_scheme_optional),
+@router.post("/login", response_model=Token)
+async def login(
+    credentials: UserLogin,
     db: AsyncSession = Depends(get_db),
 ):
-    """Return current authenticated user info."""
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    """
+    Authenticate user with username and password.
+    Returns JWT token and user information.
+    """
     try:
-        payload = decode_token(token)
-        user_id = int(payload.get("sub", 0))
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        # Find user by username
+        result = await db.execute(select(User).where(User.username == credentials.username))
+        user = result.scalars().first()
+        
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid username or password"
+            )
+        
+        # Verify password
+        if not verify_password(credentials.password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid username or password"
+            )
+        
+        # Update last login timestamp
+        user.updated_at = datetime.now(timezone.utc)
+        
+        # Create JWT token (7-day expiration)
+        access_token = create_access_token(
+            data={"sub": str(user.id)},
+            days=7
+        )
+        
+        logger.info(f"User logged in: {user.username} (id={user.id})")
+        
+        return Token(
+            access_token=access_token,
+            token_type="bearer",
+            user=UserResponse(
+                id=user.id,
+                username=user.username,
+                email=user.email,
+                education_level=user.education_level,
+                created_at=user.created_at,
+            )
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Login error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Login failed: {str(e)}"
+        )
 
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
 
-    return {
-        "id": user.id,
-        "email": user.email,
-        "name": user.name,
-        "avatar_url": user.avatar_url,
-    }
+@router.get("/me", response_model=UserResponse)
+async def get_me(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Get current authenticated user information.
+    Requires valid JWT token in Authorization header.
+    """
+    return UserResponse(
+        id=current_user.id,
+        username=current_user.username,
+        email=current_user.email,
+        education_level=current_user.education_level,
+        created_at=current_user.created_at,
+    )
+
+
+@router.put("/profile", response_model=UserResponse)
+async def update_profile(
+    profile_data: ProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Update current user's profile (education level).
+    Requires valid JWT token in Authorization header.
+    """
+    try:
+        # Update education level
+        if profile_data.education_level is not None:
+            current_user.education_level = profile_data.education_level
+            current_user.updated_at = datetime.now(timezone.utc)
+        
+        logger.info(f"User profile updated: {current_user.username} (id={current_user.id})")
+        
+        return UserResponse(
+            id=current_user.id,
+            username=current_user.username,
+            email=current_user.email,
+            education_level=current_user.education_level,
+            created_at=current_user.created_at,
+        )
+        
+    except Exception as e:
+        logger.error(f"Profile update error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Profile update failed: {str(e)}"
+        )
