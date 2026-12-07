@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -23,13 +23,17 @@ router = APIRouter(tags=["User Auth"])
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
 async def register(
+    request: Request,
     user_data: UserCreate,
     db: AsyncSession = Depends(get_db),
 ):
     """
     Register a new user with username and password.
     Returns JWT token and user information.
+    Rate limited to 3 attempts per minute to prevent abuse.
     """
+    limiter = request.app.state.limiter
+    await limiter.check_limit("3/minute", key_func=lambda req: req.client.host)(request)
     try:
         # Check if username already exists
         result = await db.execute(select(User).where(User.username == user_data.username))
@@ -93,13 +97,17 @@ async def register(
 
 @router.post("/login", response_model=Token)
 async def login(
+    request: Request,
     credentials: UserLogin,
     db: AsyncSession = Depends(get_db),
 ):
     """
     Authenticate user with username and password.
     Returns JWT token and user information.
+    Rate limited to 5 attempts per minute to prevent brute force attacks.
     """
+    limiter = request.app.state.limiter
+    await limiter.check_limit("5/minute", key_func=lambda req: req.client.host)(request)
     try:
         # Find user by username
         result = await db.execute(select(User).where(User.username == credentials.username))

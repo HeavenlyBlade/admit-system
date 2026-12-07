@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional
 from datetime import datetime
 from uuid import UUID
+import re
 
 
 # ============================================================================
@@ -53,7 +54,7 @@ class QuickReply(BaseModel):
 class UserCreate(BaseModel):
     """Request schema for POST /api/auth/register"""
     username: str = Field(..., min_length=3, max_length=50, description="Username (alphanumeric + underscore)")
-    password: str = Field(..., min_length=6, description="Password (minimum 6 characters)")
+    password: str = Field(..., min_length=8, description="Password (min 8 chars, 1 uppercase, 1 number)")
     email: Optional[str] = Field(None, max_length=100, description="Email (optional)")
     
     @field_validator('username')
@@ -62,12 +63,23 @@ class UserCreate(BaseModel):
         if not v.replace('_', '').isalnum():
             raise ValueError('Username must contain only alphanumeric characters and underscores')
         return v
+    
+    @field_validator('password')
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError('Password must be at least 8 characters long')
+        if not re.search(r'[A-Z]', v):
+            raise ValueError('Password must contain at least one uppercase letter')
+        if not re.search(r'[0-9]', v):
+            raise ValueError('Password must contain at least one number')
+        return v
 
 
 class UserLogin(BaseModel):
     """Request schema for POST /api/auth/login"""
     username: str = Field(..., min_length=3, max_length=50)
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=1)  # Don't validate on login
 
 
 class UserResponse(BaseModel):

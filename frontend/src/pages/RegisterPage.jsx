@@ -15,6 +15,19 @@ const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
+  const validatePassword = (password) => {
+    if (password.length < 8) {
+      return "Password must be at least 8 characters";
+    }
+    if (!/[A-Z]/.test(password)) {
+      return "Password must contain at least one uppercase letter";
+    }
+    if (!/[0-9]/.test(password)) {
+      return "Password must contain at least one number";
+    }
+    return null;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -25,8 +38,9 @@ const RegisterPage = () => {
       return;
     }
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
 
@@ -130,6 +144,9 @@ const RegisterPage = () => {
               onChange={(e) => setPassword(e.target.value)}
               required
             />
+            <p className="text-xs text-gray-600 mt-1 ml-1">
+              Must be 8+ characters with at least 1 uppercase letter and 1 number
+            </p>
 
             {/* Confirm Password Input */}
             <AuthInput

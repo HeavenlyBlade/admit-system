@@ -8,10 +8,24 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import bcrypt
 import os
+import sys
 
 SECRET_KEY = os.getenv("JWT_SECRET")
+
+# Validate JWT_SECRET at startup
 if not SECRET_KEY:
-    raise ValueError("JWT_SECRET environment variable is not set")
+    print("ERROR: JWT_SECRET environment variable is not set", file=sys.stderr)
+    sys.exit(1)
+
+if len(SECRET_KEY) < 32:
+    print(f"ERROR: JWT_SECRET must be at least 32 characters (current: {len(SECRET_KEY)})", file=sys.stderr)
+    sys.exit(1)
+
+# Check for common weak secrets
+WEAK_SECRETS = ['secret', 'password', 'default', 'changeme', 'admin', '12345678']
+if SECRET_KEY.lower() in WEAK_SECRETS or any(weak in SECRET_KEY.lower() for weak in WEAK_SECRETS):
+    print("ERROR: JWT_SECRET cannot be a common/default value", file=sys.stderr)
+    sys.exit(1)
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = int(os.getenv("JWT_EXPIRATION_HOURS", "24"))

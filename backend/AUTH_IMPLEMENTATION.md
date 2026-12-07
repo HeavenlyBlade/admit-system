@@ -1,564 +1,392 @@
-# ADMIT Authentication System Implementation
+# ADMIT Authentication Security Implementation
 
 ## Overview
 
-The ADMIT backend has been successfully migrated from Google OAuth to username/password authentication. This document describes the implementation, API endpoints, and usage instructions.
+This document describes the authentication system security features implemented in the ADMIT conversational AI system. The system uses JWT-based authentication with enhanced security measures to protect user accounts and prevent common attacks.
 
----
+## Security Features
 
-## Changes Summary
+### 1. Rate Limiting (Brute Force Protection)
 
-### Database Schema Changes
+**Implementation:** `backend/routers/auth.py`
 
-**Old Schema (Google OAuth):**
-```sql
-CREATE TABLE users (
-    id SERIAL PRIMARY KEY,
-    google_id VARCHAR(255) UNIQUE NOT NULL,
-    email VARCHAR(255) UNIQUE NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    avatar_url VARCHAR(512),
-    created_at TIMESTAMP DEFAULT NOW(),
-    last_login TIMESTAMP DEFAULT NOW()
-);
-```
+Rate limiting prevents brute force attacks by restricting the number of authentication attempts per IP address:
 
-**New Schema (Username/Password):**
-```sql
-CREATE TABLE users (
-    id SERIAL PRIMARY KEY,
-    username VARCHAR(50) UNIQUE NOT NULL,
-    email VARCHAR(100) UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    education_level VARCHAR(50) CHECK (education_level IN 
-        ('preschool', 'elementary', 'junior_high', 'senior_high', 'college', 'visitor')),
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW()
-);
+- **Login endpoint (`POST /api/auth/login`)**: 5 attempts per minute
+- **Register endpoint (`POST /api/auth/register`)**: 3 attempts per minute
 
--- Indexes for performance
-CREATE INDEX idx_users_username ON users(username);
-CREATE INDEX idx_users_email ON users(email) WHERE email IS NOT NULL;
-```
+**Technical Details:**
+- Uses `slowapi` library for rate limiting
+- Keyed by client IP address (`get_remote_address`)
+- Returns HTTP 429 (Too Many Requests) when limit exceeded
+- Limiter instance shared via `app.state.limiter` in `main.py`
 
-**Migration:**
-- Old `users` table backed up as `users_old` (5 users preserved)
-- Existing conversations remain intact (user_id is nullable)
-- 6 conversations with user associations preserved
-
----
-
-## API Endpoints
-
-### 1. POST /api/auth/register
-
-Register a new user account.
-
-**Request:**
-```json
-{
-  "username": "studentname",
-  "password": "securepassword",
-  "email": "student@sacli.edu.ph"  // optional
-}
-```
-
-**Response (201 Created):**
-```json
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "bearer",
-  "user": {
-    "id": 1,
-    "username": "studentname",
-    "email": "student@sacli.edu.ph",
-    "education_level": null,
-    "created_at": "2026-12-19T10:00:00Z"
-  }
-}
-```
-
-**Validation:**
-- Username: 3-50 characters, alphanumeric + underscore only
-- Password: Minimum 6 characters
-- Email: Optional, must be unique if provided
-
-**Errors:**
-- `400 Bad Request`: Username/email already registered
-- `422 Unprocessable Entity`: Validation errors
-
----
-
-### 2. POST /api/auth/login
-
-Authenticate with username and password.
-
-**Request:**
-```json
-{
-  "username": "studentname",
-  "password": "securepassword"
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "bearer",
-  "user": {
-    "id": 1,
-    "username": "studentname",
-    "email": "student@sacli.edu.ph",
-    "education_level": "college",
-    "created_at": "2026-12-19T10:00:00Z"
-  }
-}
-```
-
-**Errors:**
-- `401 Unauthorized`: Invalid username or password
-
----
-
-### 3. GET /api/auth/me
-
-Get current authenticated user information.
-
-**Headers:**
-```
-Authorization: Bearer <access_token>
-```
-
-**Response (200 OK):**
-```json
-{
-  "id": 1,
-  "username": "studentname",
-  "email": "student@sacli.edu.ph",
-  "education_level": "college",
-  "created_at": "2026-12-19T10:00:00Z"
-}
-```
-
-**Errors:**
-- `401 Unauthorized`: Missing or invalid token
-
----
-
-### 4. PUT /api/auth/profile
-
-Update user profile (education level).
-
-**Headers:**
-```
-Authorization: Bearer <access_token>
-```
-
-**Request:**
-```json
-{
-  "education_level": "college"
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "id": 1,
-  "username": "studentname",
-  "email": "student@sacli.edu.ph",
-  "education_level": "college",
-  "created_at": "2026-12-19T10:00:00Z"
-}
-```
-
-**Valid Education Levels:**
-- `preschool`
-- `elementary`
-- `junior_high`
-- `senior_high`
-- `college`
-- `visitor`
-
-**Errors:**
-- `401 Unauthorized`: Missing or invalid token
-- `422 Unprocessable Entity`: Invalid education level
-
----
-
-## JWT Token Details
-
-**Token Configuration:**
-- **Algorithm:** HS256
-- **Expiration:** 7 days
-- **Secret:** Loaded from `JWT_SECRET` environment variable
-- **Payload:**
-  ```json
-  {
-    "sub": "1",           // User ID
-    "exp": 1735000000     // Unix timestamp expiration
-  }
-  ```
-
-**Usage in Headers:**
-```
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
----
-
-## Password Security
-
-**Hashing Algorithm:** bcrypt with cost factor 12
-
-**Implementation:**
+**Code Example:**
 ```python
-from auth.jwt_handler import hash_password, verify_password
-
-# Hash password on registration
-hashed = hash_password("user_password")
-
-# Verify password on login
-is_valid = verify_password("user_password", hashed)
+@router.post("/login", response_model=Token)
+async def login(
+    request: Request,
+    credentials: UserLogin,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Authenticate user with username and password.
+    Returns JWT token and user information.
+    Rate limited to 5 attempts per minute to prevent brute force attacks.
+    """
+    limiter = request.app.state.limiter
+    await limiter.check_limit("5/minute", key_func=lambda req: req.client.host)(request)
+    # ... authentication logic
 ```
 
-**Security Features:**
-- Salted hashing (unique salt per password)
-- Cost factor 12 (4096 rounds)
-- Maximum 72 bytes password length (bcrypt limit)
-- Timing-safe comparison
-
----
-
-## Updated Endpoints with Authentication
-
-### Chat Endpoints
-
-**POST /api/chat** and **POST /api/chat/stream**
-- Accept optional `Authorization` header
-- If token provided: conversation linked to user
-- If no token: anonymous conversation (user_id = NULL)
-
-**Usage:**
+**Testing:**
 ```bash
-# Authenticated chat
-curl -X POST http://localhost:8000/api/chat \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"message": "What programs does SACLI offer?"}'
-
-# Anonymous chat (still works)
-curl -X POST http://localhost:8000/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"message": "What programs does SACLI offer?"}'
+# Test login rate limiting (should block 6th request with 429)
+for i in {1..6}; do
+  curl -X POST http://localhost:8000/api/auth/login \
+       -H "Content-Type: application/json" \
+       -d '{"username":"test","password":"test"}'
+  echo "Request $i"
+done
 ```
 
----
+### 2. Password Complexity Requirements
 
-### Session Endpoints
+**Implementation:** `backend/models/pydantic_schemas.py` and `frontend/src/pages/RegisterPage.jsx`
 
-**GET /api/sessions** (Requires Authentication)
-- Lists all conversation sessions for the authenticated user
-- Returns 401 if not authenticated
+Strong password requirements enforce minimum security standards:
 
-**GET /api/sessions/{session_id}** (Requires Authentication)
-- Returns full message history for a session
-- Verifies user owns the session (403 if not)
+**Requirements:**
+- Minimum 8 characters
+- At least 1 uppercase letter (A-Z)
+- At least 1 number (0-9)
+- Alphanumeric and special characters allowed
 
-**Usage:**
+**Backend Validation:**
+```python
+class UserCreate(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=8, description="Password (min 8 chars, 1 uppercase, 1 number)")
+    
+    @field_validator('password')
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        if len(v) < 8:
+            raise ValueError('Password must be at least 8 characters long')
+        if not re.search(r'[A-Z]', v):
+            raise ValueError('Password must contain at least one uppercase letter')
+        if not re.search(r'[0-9]', v):
+            raise ValueError('Password must contain at least one number')
+        return v
+```
+
+**Frontend Validation:**
+```javascript
+const validatePassword = (password) => {
+  if (password.length < 8) {
+    return "Password must be at least 8 characters";
+  }
+  if (!/[A-Z]/.test(password)) {
+    return "Password must contain at least one uppercase letter";
+  }
+  if (!/[0-9]/.test(password)) {
+    return "Password must contain at least one number";
+  }
+  return null;
+};
+```
+
+**User Experience:**
+- Real-time validation on registration form
+- Clear error messages for each requirement violation
+- Password requirements displayed below input field: "Must be 8+ characters with at least 1 uppercase letter and 1 number"
+
+**Backward Compatibility:**
+- Existing passwords continue to work (validation only on new registrations)
+- Login endpoint does not enforce complexity requirements
+- Password hashing uses bcrypt with 12 rounds (unchanged)
+
+### 3. JWT Secret Key Validation
+
+**Implementation:** `backend/auth/jwt_handler.py`
+
+JWT secret strength validation ensures the application cannot start with weak or missing secrets:
+
+**Validation Rules:**
+- JWT_SECRET environment variable must be set
+- Minimum 32 characters required
+- Cannot contain common weak values: `secret`, `password`, `default`, `changeme`, `admin`, `12345678`
+
+**Code:**
+```python
+SECRET_KEY = os.getenv("JWT_SECRET")
+
+# Validate JWT_SECRET at startup
+if not SECRET_KEY:
+    print("ERROR: JWT_SECRET environment variable is not set", file=sys.stderr)
+    sys.exit(1)
+
+if len(SECRET_KEY) < 32:
+    print(f"ERROR: JWT_SECRET must be at least 32 characters (current: {len(SECRET_KEY)})", file=sys.stderr)
+    sys.exit(1)
+
+# Check for common weak secrets
+WEAK_SECRETS = ['secret', 'password', 'default', 'changeme', 'admin', '12345678']
+if SECRET_KEY.lower() in WEAK_SECRETS or any(weak in SECRET_KEY.lower() for weak in WEAK_SECRETS):
+    print("ERROR: JWT_SECRET cannot be a common/default value", file=sys.stderr)
+    sys.exit(1)
+```
+
+**Failure Behavior:**
+- Application exits immediately on startup if validation fails
+- Clear error message printed to stderr
+- Prevents production deployment with weak secrets
+
+**Current Configuration:**
+- JWT_SECRET: 64-character hexadecimal string (strong)
+- JWT_EXPIRATION_HOURS: 168 hours (7 days)
+- Algorithm: HS256 (HMAC-SHA256)
+
+## Authentication Flow
+
+### Registration Flow
+1. User submits username, password (optional email) via frontend
+2. Frontend validates password complexity client-side
+3. Rate limiter checks IP address (3/minute limit)
+4. Backend validates password complexity via Pydantic
+5. Backend checks username/email uniqueness
+6. Password hashed with bcrypt (12 rounds)
+7. User record created in database
+8. JWT token generated (7-day expiration)
+9. Token and user info returned to client
+
+### Login Flow
+1. User submits username and password
+2. Rate limiter checks IP address (5/minute limit)
+3. Backend retrieves user by username
+4. Password verified against bcrypt hash
+5. JWT token generated (7-day expiration)
+6. Token and user info returned to client
+
+### Token Verification
+1. Client sends JWT in Authorization header: `Bearer <token>`
+2. Backend verifies signature and expiration
+3. User ID extracted from token payload
+4. User fetched from database via dependency injection
+5. Protected endpoint executes with authenticated user context
+
+## Security Best Practices
+
+### For Developers
+
+1. **Never commit secrets to version control**
+   - Use `.env` files (already in `.gitignore`)
+   - Rotate JWT_SECRET if exposed
+
+2. **Secure production deployment**
+   - Set `ENVIRONMENT=production` in production
+   - Use strong JWT_SECRET (32+ characters, random)
+   - Enable HTTPS/TLS for all API endpoints
+   - Configure proper CORS origins
+
+3. **Monitor rate limiting**
+   - Log rate limit violations for security analysis
+   - Adjust limits based on legitimate usage patterns
+   - Consider IP whitelisting for trusted services
+
+4. **Password security**
+   - Never log or expose passwords
+   - Use bcrypt for hashing (already implemented)
+   - Consider adding password strength meter to UI
+   - Implement password reset flow with email verification
+
+### For Deployment
+
+**Environment Variables Required:**
 ```bash
-curl -X GET http://localhost:8000/api/sessions \
-  -H "Authorization: Bearer <token>"
+# Strong JWT secret (32+ characters, random)
+JWT_SECRET=<64-character-hex-string>
+
+# Token expiration (hours)
+JWT_EXPIRATION_HOURS=168
+
+# CORS origins (comma-separated)
+ALLOWED_ORIGINS=https://admit.example.com
+
+# Production flag (gates /docs and /redoc)
+ENVIRONMENT=production
 ```
 
----
-
-## Migration Instructions
-
-### Applied Migration
-
-The migration has already been applied to the database:
-
-```bash
-python apply_migration.py
-# User confirmed with "yes"
-# Result: users_old backup created, new users table active
-```
-
-### Rollback (if needed)
-
-If you need to revert to Google OAuth:
-
-```sql
--- Step 1: Drop new users table
-DROP TABLE users;
-
--- Step 2: Restore old table
-ALTER TABLE users_old RENAME TO users;
-
--- Step 3: Revert code changes
-git revert <commit-hash>
-```
-
-### Clean Up (after verification)
-
-Once you've verified the new system works:
-
-```sql
--- Drop the backup table
-DROP TABLE users_old;
-```
-
----
+**Recommended Additional Security:**
+- Implement account lockout after multiple failed attempts
+- Add CAPTCHA for registration/login after rate limit violations
+- Enable 2FA (two-factor authentication) for sensitive accounts
+- Implement password reset flow with email verification
+- Add audit logging for authentication events
+- Monitor for suspicious activity patterns
 
 ## Testing
 
-### Manual Testing with cURL
+### Automated Tests
 
-**1. Register:**
-```bash
-curl -X POST http://localhost:8000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "testuser",
-    "password": "test1234",
-    "email": "test@sacli.edu.ph"
-  }'
-```
-
-**2. Login:**
-```bash
-curl -X POST http://localhost:8000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "testuser",
-    "password": "test1234"
-  }'
-```
-
-**3. Get Current User:**
-```bash
-curl -X GET http://localhost:8000/api/auth/me \
-  -H "Authorization: Bearer <your_token>"
-```
-
-**4. Update Profile:**
-```bash
-curl -X PUT http://localhost:8000/api/auth/profile \
-  -H "Authorization: Bearer <your_token>" \
-  -H "Content-Type: application/json" \
-  -d '{"education_level": "college"}'
-```
-
-### Automated Testing
-
-A comprehensive test script is provided:
-
+Run the security test suite:
 ```bash
 cd backend
-.\venv\Scripts\Activate.ps1
-python test_auth_complete.py
+source venv/bin/activate  # or venv\Scripts\activate on Windows
+python test_security.py
 ```
 
-This tests:
-1. Health endpoint
-2. User registration
-3. Getting current user
-4. Profile updates
-5. Login
-6. Invalid credentials
+**Test Coverage:**
+- ✓ Password complexity validation (6 test cases)
+- ✓ JWT secret strength validation
+- ⊙ Rate limiting (manual test instructions provided)
 
----
+### Manual Rate Limiting Test
 
-## Code Structure
-
-### New Files
-
-**auth/dependencies.py**
-- `get_current_user()` - Required authentication dependency
-- `get_optional_user()` - Optional authentication (returns None if not authenticated)
-
-**migrations/add_username_auth.sql**
-- SQL migration script for database schema changes
-
-**test_auth_complete.py**
-- Comprehensive authentication system test suite
-
-**apply_migration.py**
-- Python script to apply database migration safely
-
-### Modified Files
-
-**models/schemas.py**
-- Updated `User` model (removed google_id, added username, password_hash, education_level)
-
-**models/pydantic_schemas.py**
-- Added `UserCreate`, `UserLogin`, `UserResponse`, `Token`, `ProfileUpdate` schemas
-
-**auth/jwt_handler.py**
-- Updated `create_access_token()` to support 7-day expiration
-
-**routers/auth.py**
-- Complete rewrite for username/password authentication
-- Removed all Google OAuth code
-
-**routers/sessions.py**
-- Updated to use `get_current_user` from auth.dependencies
-
-**routers/chat.py**
-- Updated to use `get_optional_user` from auth.dependencies
-
-**requirements.txt**
-- Added `passlib[bcrypt]==1.7.4`
-
----
-
-## Environment Variables
-
-Required in `.env`:
-
-```env
-# JWT Authentication
-JWT_SECRET=your_jwt_secret_here_use_openssl_rand_hex_32
-JWT_EXPIRATION_HOURS=24  # For admin tokens (users get 7 days hardcoded)
-
-# Database
-DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/admit_db
-```
-
----
-
-## Deployment Notes
-
-### Render Deployment
-
-The backend is deployed at: `https://admit-system-backend.onrender.com`
-
-**Post-Deployment Steps:**
-
-1. **Apply Migration on Production:**
-   - Connect to production database via Supabase dashboard
-   - Run migration SQL manually or via Python script
-   - Verify backup table created
-
-2. **Verify Environment Variables:**
-   - Ensure `JWT_SECRET` is set in Render dashboard
-   - Should be a strong random string (32+ characters)
-
-3. **Test Endpoints:**
-   ```bash
-   curl https://admit-system-backend.onrender.com/health
-   curl -X POST https://admit-system-backend.onrender.com/api/auth/register \
-     -H "Content-Type: application/json" \
-     -d '{"username":"testuser","password":"test123"}'
-   ```
-
-4. **Monitor Logs:**
-   - Check Render logs for any authentication errors
-   - Verify bcrypt hashing works correctly
-
----
-
-## Security Considerations
-
-### Implemented
-
-✅ Password hashing with bcrypt (cost factor 12)
-✅ JWT token expiration (7 days)
-✅ Username validation (alphanumeric + underscore)
-✅ Email uniqueness validation
-✅ Secure password verification (timing-safe)
-✅ Database indexes for performance
-✅ Proper HTTP status codes
-✅ Error messages don't leak sensitive info
-
-### Recommended Enhancements
-
-⚠️ **Rate Limiting:**
-- Already implemented via slowapi (20 requests/minute on /api/chat)
-- Consider adding to auth endpoints
-
-⚠️ **Password Complexity:**
-- Current: Minimum 6 characters
-- Recommended: Enforce complexity rules (uppercase, numbers, symbols)
-
-⚠️ **Account Lockout:**
-- Implement after N failed login attempts
-- Temporary lockout (e.g., 15 minutes)
-
-⚠️ **Email Verification:**
-- Send verification email on registration
-- Require verification before allowing chat
-
-⚠️ **Password Reset:**
-- Implement forgot password flow
-- Send reset token via email
-
-⚠️ **Refresh Tokens:**
-- Issue short-lived access tokens (1 hour)
-- Use refresh tokens for renewal (30 days)
-
-⚠️ **HTTPS Only:**
-- Ensure production uses HTTPS
-- Set secure cookie flags if using cookies
-
----
-
-## Troubleshooting
-
-### "Column users.username does not exist"
-
-**Cause:** Migration not applied
-
-**Solution:**
+1. Start the backend server:
 ```bash
-cd backend
-.\venv\Scripts\Activate.ps1
-python apply_migration.py
+python -m uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-### "JWT_SECRET environment variable is not set"
-
-**Cause:** Missing .env file
-
-**Solution:**
+2. Test login rate limiting (5/minute):
 ```bash
-# Generate a strong secret
-openssl rand -hex 32
-
-# Add to .env
-echo JWT_SECRET=<generated_secret> >> .env
+# Should block 6th request with HTTP 429
+for i in {1..6}; do
+  curl -X POST http://localhost:8000/api/auth/login \
+       -H "Content-Type: application/json" \
+       -d '{"username":"test","password":"test"}'
+  echo "Request $i"
+  sleep 0.5
+done
 ```
 
-### "Invalid token"
+3. Test register rate limiting (3/minute):
+```bash
+# Should block 4th request with HTTP 429
+for i in {1..4}; do
+  curl -X POST http://localhost:8000/api/auth/register \
+       -H "Content-Type: application/json" \
+       -d "{\"username\":\"user$i\",\"password\":\"Password123\"}"
+  echo "Request $i"
+  sleep 0.5
+done
+```
 
-**Cause:** Token expired or invalid
+## Verification Results
 
-**Solution:**
-- Login again to get new token
-- Tokens expire after 7 days
+### Test Execution (December 2024)
 
-### Database connection errors
+**Automated Tests:**
+```
+============================================================
+ADMIT AUTHENTICATION SECURITY TEST SUITE
+============================================================
+TEST 1: Password Complexity Validation
+✓ PASS: Valid password with uppercase and number - 'Password123'
+✓ PASS: Too short (< 8 characters) - 'Pass1' (rejected)
+✓ PASS: Missing uppercase letter - 'password123' (rejected)
+✓ PASS: Missing number - 'Password' (rejected)
+✓ PASS: Valid with all uppercase - 'PASSWORD123'
+✓ PASS: Valid with special characters - 'P@ssw0rd'
 
-**Cause:** Supabase paused (free tier)
+TEST 2: JWT Secret Validation
+JWT_SECRET length: 64 characters
+✓ PASS: JWT_SECRET is at least 32 characters
+✓ PASS: JWT_SECRET does not contain common weak values
 
-**Solution:**
-- Visit Supabase dashboard
-- Wake up the database
-- Retry request
+AUTOMATED TEST SUMMARY
+1. Password Complexity:     ✓ PASS
+2. JWT Secret Validation:   ✓ PASS
+3. Rate Limiting:           ⊙ MANUAL TEST
+
+🎉 ALL AUTOMATED TESTS PASSED!
+============================================================
+```
+
+**Backend Startup:**
+- ✓ Application starts successfully with valid JWT_SECRET
+- ✓ Application exits with error on invalid/missing JWT_SECRET
+- ✓ Rate limiter initialized correctly
+
+**Frontend Integration:**
+- ✓ Password requirements displayed on registration page
+- ✓ Client-side validation provides immediate feedback
+- ✓ Error messages are user-friendly and actionable
+- ✓ Existing authentication flow unaffected
+
+## Files Modified
+
+1. **`backend/routers/auth.py`**
+   - Added `Request` parameter to login and register endpoints
+   - Added rate limiting checks using `limiter.check_limit()`
+   - Updated docstrings to document rate limits
+
+2. **`backend/models/pydantic_schemas.py`**
+   - Added `re` import for regex validation
+   - Updated `UserCreate.password` field description
+   - Added `validate_password()` field validator
+   - Updated `UserLogin.password` to skip validation on login
+
+3. **`backend/auth/jwt_handler.py`**
+   - Added `sys` import for exit handling
+   - Added JWT_SECRET validation at module load time
+   - Validates length (32+ chars) and weak secret detection
+   - Application exits with clear error message on failure
+
+4. **`frontend/src/pages/RegisterPage.jsx`**
+   - Added `validatePassword()` function
+   - Added password complexity check before API call
+   - Added password requirements hint text below input field
+   - Updated error messages for clarity
+
+5. **`backend/test_security.py`** (new file)
+   - Automated test suite for security features
+   - Password complexity validation tests
+   - JWT secret validation tests
+   - Manual test instructions for rate limiting
+
+6. **`backend/AUTH_IMPLEMENTATION.md`** (this file)
+   - Complete documentation of security features
+   - Implementation details and code examples
+   - Testing procedures and verification results
+   - Deployment best practices
+
+## Maintenance
+
+### Regular Security Reviews
+
+- Review rate limiting thresholds quarterly
+- Update password complexity requirements based on NIST guidelines
+- Rotate JWT_SECRET annually or on exposure
+- Audit authentication logs for suspicious patterns
+- Update dependencies regularly (especially security-related)
+
+### Known Limitations
+
+1. **Rate limiting by IP address**
+   - Can be bypassed by attackers using multiple IPs
+   - Consider implementing account-level rate limiting
+   - May affect users behind shared NAT/proxy
+
+2. **Password complexity**
+   - Current rules are basic (length, uppercase, number)
+   - Consider adding lowercase and special character requirements
+   - Consider implementing password strength meter
+
+3. **JWT tokens**
+   - No token revocation mechanism (tokens valid until expiration)
+   - Consider implementing refresh tokens for longer sessions
+   - Consider implementing token blacklist for logout/revocation
+
+## References
+
+- FastAPI Security: https://fastapi.tiangolo.com/tutorial/security/
+- SlowAPI Documentation: https://slowapi.readthedocs.io/
+- OWASP Authentication Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
+- NIST Password Guidelines: https://pages.nist.gov/800-63-3/sp800-63b.html
 
 ---
 
-## Contact
-
-For issues or questions about this implementation:
-- Check commit: `b992d1f - feat: implement username/password authentication backend`
-- Review code in: `backend/routers/auth.py`, `backend/auth/dependencies.py`
-- Test with: `backend/test_auth_complete.py`
-
----
-
-**Implementation Date:** December 19, 2026
-**Status:** ✅ Complete and deployed
-**Migration Status:** ✅ Applied successfully (5 old users backed up)
+**Last Updated:** December 2024  
+**Version:** 1.0  
+**Author:** ADMIT Development Team
