@@ -547,14 +547,19 @@ NEW_ENTRIES = [
 
     (
         "About SACLI", "GENERAL",
-        "What are SACLI's mission and vision?",
-        "SACLI's institutional vision and mission guide its academic and community programs:\n\n"
+        "What are SACLI's mission, vision, and core values?",
+        "SACLI's institutional vision, mission, and core values guide its academic and community programs:\n\n"
         "**Vision:** To become the seat of academic excellence and aesthetic transformation towards universityhood.\n\n"
-        "**Mission:** To provide quality education that equips students with the knowledge, skills, and values "
-        "needed to excel in their chosen fields and contribute meaningfully to society.\n\n"
+        "**Mission:** SACLI strives to be at the forefront of transformative education with accredited programs and "
+        "diversified linkages to transcend lifelong learning through instruction, research, and community involvement.\n\n"
+        "**Core Values:**\n"
+        "• Culture of Excellence\n"
+        "• Competence\n"
+        "• Citizenship\n"
+        "• Creativity\n\n"
         "SACLI is committed to academic excellence, research, community service, and the holistic development "
         "of its students across all levels — from Preschool to College and Technical-Vocational programs.\n\n"
-        "For more information: sacli.admission@gmail.com | https://sacli.edu.ph"
+        "For more information: sacli.admission@gmail.com | https://sacli.edu.ph/mission-vision/"
     ),
 
 ]

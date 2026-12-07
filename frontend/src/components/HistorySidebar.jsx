@@ -52,12 +52,21 @@ const HistorySidebar = ({ isOpen, onClose, onSessionSelect, currentSessionId, on
 
   useEffect(() => {
     if (isOpen && isAuthenticated && token) {
-      setLoading(true);
-      setError(null);
+      let mounted = true;
       getSessions(token)
-        .then((data) => { setSessions(Array.isArray(data) ? data : []); })
-        .catch(() => setError('Failed to load history. Please try again.'))
-        .finally(() => setLoading(false));
+        .then((data) => { 
+          if (mounted) {
+            setSessions(Array.isArray(data) ? data : []); 
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (mounted) {
+            setError('Failed to load history. Please try again.');
+            setLoading(false);
+          }
+        });
+      return () => { mounted = false; };
     }
   }, [isOpen, isAuthenticated, token]);
 

@@ -51,7 +51,7 @@ apiClient.interceptors.response.use(
  * @param {string|null} token - Optional JWT for authenticated requests (deprecated - use interceptor)
  * @returns {Promise<Object>} Chat response with bot message and metadata
  */
-export const sendMessage = async (message, sessionId = null, token = null) => {
+export const sendMessage = async (message, sessionId = null) => {
   try {
     const response = await apiClient.post(
       '/api/chat',
@@ -70,7 +70,8 @@ export const sendMessage = async (message, sessionId = null, token = null) => {
     console.error('Error sending message:', error);
     throw new Error(
       error.response?.data?.detail?.error?.message ||
-        'Failed to send message. Please try again.'
+        'Failed to send message. Please try again.',
+      { cause: error }
     );
   }
 };
@@ -125,7 +126,6 @@ export const sendMessageStream = async (
   let buffer = '';
   let metadata = null;
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -148,7 +148,7 @@ export const sendMessageStream = async (
       let payload;
       try {
         payload = JSON.parse(dataStr);
-      } catch (err) {
+      } catch {
         // Ignore malformed frames rather than aborting the whole stream.
         continue;
       }

@@ -129,7 +129,7 @@ const ChatWindow = ({ backButton }) => {
             }
           }
         );
-      } catch (streamErr) {
+      } catch {
         if (botId) {
           // Tokens already streamed before the failure: finalize the partial
           // bubble with an interruption note instead of duplicating the reply.

@@ -9,19 +9,22 @@ const QuickReplyButtons = ({ onSelect }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadQuickReplies();
+    let mounted = true;
+    getQuickReplies()
+      .then((replies) => {
+        if (mounted) {
+          setQuickReplies(replies);
+          setLoading(false);
+        }
+      })
+      .catch((error) => {
+        if (mounted) {
+          console.error('Failed to load quick replies:', error);
+          setLoading(false);
+        }
+      });
+    return () => { mounted = false; };
   }, []);
-
-  const loadQuickReplies = async () => {
-    try {
-      const replies = await getQuickReplies();
-      setQuickReplies(replies);
-    } catch (error) {
-      console.error('Failed to load quick replies:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   if (loading) return null;
 
