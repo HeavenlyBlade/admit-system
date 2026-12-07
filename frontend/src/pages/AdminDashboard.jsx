@@ -8,6 +8,7 @@ import KBTable from '../components/admin/KBTable';
 import KBEditor from '../components/admin/KBEditor';
 import LogsViewer from '../components/admin/LogsViewer';
 import AnalyticsDashboard from '../components/admin/AnalyticsDashboard';
+import { AdminAIToolsPanel, AdminTicketsPanel } from '../components/admin/AdminAITools';
 
 const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState('kb');
@@ -45,6 +46,8 @@ const AdminDashboard = () => {
     { id: 'kb', label: 'Knowledge Base', icon: '📚' },
     { id: 'logs', label: 'Conversation Logs', icon: '💬' },
     { id: 'analytics', label: 'Analytics', icon: '📊' },
+    { id: 'ai-tools', label: 'AI Insights & Eval', icon: '' },
+    { id: 'tickets', label: 'Office Tickets', icon: '' },
   ];
 
   return (
@@ -146,6 +149,23 @@ const AdminDashboard = () => {
             <AnalyticsDashboard />
           </div>
         )}
+
+        {/* AI Insights & Evaluation Tab */}
+        {activeTab === 'ai-tools' && (
+          <AdminAIToolsPanel
+            onDraftReady={(draft) => {
+              setEditingEntry({
+                title: draft.title,
+                content: draft.content,
+                is_active: true,
+              });
+              setShowEditor(true);
+            }}
+          />
+        )}
+
+        {/* Office Handoff Tickets Tab */}
+        {activeTab === 'tickets' && <AdminTicketsPanel />}
       </div>
 
       {/* KB Editor Modal */}

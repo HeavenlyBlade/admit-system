@@ -116,4 +116,46 @@ export const getAnalytics = async (params = {}) => {
   return response.data;
 };
 
+/**
+ * Get clustered KB gaps from fallback queries
+ */
+export const getKBGaps = async () => {
+  const response = await adminClient.get('/api/admin/kb-gaps');
+  return response.data;
+};
+
+/**
+ * Draft a KB entry using AI from a gap cluster
+ */
+export const draftKBFromGap = async (payload) => {
+  const response = await adminClient.post('/api/admin/kb-gaps/draft', payload);
+  return response.data;
+};
+
+/**
+ * Run automated RAG evaluation suite
+ */
+export const runRAGEvaluation = async (queries = null) => {
+  const response = await adminClient.post('/api/admin/evaluate', queries ? { queries } : {});
+  return response.data;
+};
+
+/**
+ * List office handoff inquiry tickets
+ */
+export const getTickets = async (status = null) => {
+  const response = await adminClient.get('/api/admin/tickets', {
+    params: status ? { status } : {},
+  });
+  return response.data;
+};
+
+/**
+ * Update an inquiry ticket status/notes
+ */
+export const updateTicket = async (id, payload) => {
+  const response = await adminClient.put(`/api/admin/tickets/${id}`, payload);
+  return response.data;
+};
+
 export default adminClient;
