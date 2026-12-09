@@ -77,10 +77,10 @@ const HomePage = () => {
             
             {!isAuthenticated && (
               <TransitionLink
-                to="/login"
+                to="/register"
                 className="inline-block px-12 py-5 rounded-2xl font-bold text-lg text-white backdrop-blur-md bg-white/10 border border-white/30 hover:bg-white/20 shadow-xl transition-all hover:scale-105 active:scale-95"
               >
-                Sign In
+                Sign Up
               </TransitionLink>
             )}
             
