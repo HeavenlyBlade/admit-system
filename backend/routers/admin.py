@@ -9,8 +9,6 @@ from typing import Optional
 from datetime import datetime, timedelta, timezone
 import logging
 import os
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from db.database import get_db
 from models.pydantic_schemas import (
@@ -30,7 +28,6 @@ from services.embeddings import embed
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
-limiter = Limiter(key_func=get_remote_address)
 
 
 # ============================================================================
@@ -38,7 +35,6 @@ limiter = Limiter(key_func=get_remote_address)
 # ============================================================================
 
 @router.post("/login")
-@limiter.limit("3/minute")  # Stricter than user login (admin is high-value target)
 async def admin_login(
     request_obj: Request,  # Required by slowapi
     request: AdminLoginRequest,

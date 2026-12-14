@@ -9,8 +9,6 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from db.database import get_db
 from models.schemas import User
@@ -21,11 +19,9 @@ from auth.dependencies import get_current_user
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["User Auth"])
-limiter = Limiter(key_func=get_remote_address)
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
-@limiter.limit("3/minute")
 async def register(
     request: Request,
     user_data: UserCreate,
@@ -98,7 +94,6 @@ async def register(
 
 
 @router.post("/login", response_model=Token)
-@limiter.limit("5/minute")
 async def login(
     request: Request,
     credentials: UserLogin,
