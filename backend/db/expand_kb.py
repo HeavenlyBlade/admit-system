@@ -562,6 +562,72 @@ NEW_ENTRIES = [
         "For more information: sacli.admission@gmail.com | https://sacli.edu.ph/mission-vision/"
     ),
 
+    (
+        "About SACLI", "GENERAL",
+        "What is the history of SACLI and when was it founded?",
+        "St. Anne College Lucena, Inc. (SACLI) was founded in March 1986 as a non-stock, non-profit, "
+        "and non-sectarian educational institution originally named the St. Anne School of Medical Sciences, "
+        "first headed by Dr. Elvira A. Andaman.\n\n"
+        "Key milestones:\n"
+        "• 1986: Opened on the 3rd floor of St. Anne General Hospital offering Graduate in Midwifery\n"
+        "• 1990: Launched the Bachelor of Science in Nursing program\n"
+        "• September 6, 1993: Officially renamed to St. Anne College Lucena, Inc. (SACLI) and expanded into "
+        "non-paramedical degrees, basic education, and technical-vocational courses along Diversion Road, "
+        "Brgy. Gulang-Gulang, Lucena City.\n\n"
+        "Website: https://sacli.edu.ph/"
+    ),
+
+    (
+        "Student Services", "GENERAL",
+        "Does SACLI have an online student portal and how do I access it?",
+        "Yes! SACLI has an official Student and Enrollment Portal at https://portal.sacli.edu.ph/.\n\n"
+        "Through the portal, students and applicants can:\n"
+        "• Complete new student registration / pre-registration\n"
+        "• View class schedules and grades\n"
+        "• Check financial assessments and clearance status\n"
+        "• Complete faculty evaluations\n\n"
+        "For portal or admissions assistance:\n"
+        "• Admissions / CCO: sacli.admission@gmail.com | 0985-922-8238\n"
+        "• Registrar's Office: sacli.registrar@gmail.com | (042) 710-5624 local 105"
+    ),
+
+    (
+        "About SACLI", "GENERAL",
+        "What are SACLI's board exam achievements, accreditations, and awards?",
+        "SACLI is recognized for strong licensure exam performance, quality accreditation, and national/international awards:\n\n"
+        "• Accreditations: CHED-recognized college programs, DepEd-recognized IBED/SHS, PACUCOA quality assurance, "
+        "and Bureau of Immigration authorization for foreign students.\n"
+        "• Board Exam Milestones: Recorded 100% passing rates in the Nursing Licensure Exam (first-time takers, Feb 2026), "
+        "Physical Therapy Licensure Exam (only PT school in Quezon Province to achieve 100%), and Dentistry Licensure Exam "
+        "(sole HEI offering Dentistry in Quezon Province).\n"
+        "• Hospitality & Culinary Awards: Multi-medalist at Food & Hotel China (FHC Shanghai) and Food & Hotel Asia (FHA Singapore), "
+        "and Overall National Champion at the UTHP National Convention.\n"
+        "• TESDA: Recognized as an Outstanding Stakeholder Awardee for the Joint Delivery Voucher Program (JDVP).\n\n"
+        "More details: https://sacli.edu.ph/"
+    ),
+
+    (
+        "Admission Requirements", "HED",
+        "Does SACLI accept foreign or international students?",
+        "Yes, St. Anne College Lucena, Inc. (SACLI) is authorized by the Philippine Bureau of Immigration "
+        "to accept foreign / international students.\n\n"
+        "For specific visa, student permit, and foreign credential evaluation requirements, please coordinate directly with:\n"
+        "• Registrar's Office: sacli.registrar@gmail.com | (042) 710-5624 local 105\n"
+        "• Admissions / CCO: sacli.admission@gmail.com | 0985-922-8238"
+    ),
+
+    (
+        "Campus Facilities", "GENERAL",
+        "What campus facilities and library services are available at SACLI?",
+        "SACLI's campus along Diversion Road, Brgy. Gulang-Gulang, Lucena City features:\n"
+        "• Air-conditioned Main Building classrooms and specialized Computer & Science Laboratories\n"
+        "• 2nd-Floor Air-Conditioned Library (Email: librarysacli@sacli.edu.ph) with updated books and research resources\n"
+        "• Student Clinic staffed by a school nurse for first aid and medical monitoring\n"
+        "• Gymnasium & sports areas for PE, athletics, and institutional events\n"
+        "• Campus Chapel, Main Canteen, student locker sections, and College Central Supplies Section (CCSS)\n\n"
+        "Trunkline: (042) 710-5624 | https://sacli.edu.ph/"
+    ),
+
 ]
 
 
