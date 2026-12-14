@@ -2,8 +2,7 @@
  * Authentication service for user login/register
  * Handles JWT token storage and user profile management
  */
-
-const API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+import { API_URL } from '../config/api';
 
 export const authService = {
   /**
