@@ -366,12 +366,16 @@ async def get_analytics(
         - Top unanswered queries (queries that triggered fallback)
         - KB coverage (percentage of categories with active entries)
     """
-    # Default date range: last 30 days
+    # Default date range: last 30 days (naive UTC to match TIMESTAMP WITHOUT TIME ZONE)
     if not end_date:
-        end_date = datetime.now(timezone.utc)
-    
+        end_date = datetime.utcnow()
+    elif end_date.tzinfo is not None:
+        end_date = end_date.replace(tzinfo=None)
+
     if not start_date:
         start_date = end_date - timedelta(days=30)
+    elif start_date.tzinfo is not None:
+        start_date = start_date.replace(tzinfo=None)
     
     # Total messages in date range
     total_messages_query = select(func.count(Message.id)).where(
