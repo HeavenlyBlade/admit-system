@@ -9,6 +9,7 @@ import KBEditor from '../components/admin/KBEditor';
 import LogsViewer from '../components/admin/LogsViewer';
 import AnalyticsDashboard from '../components/admin/AnalyticsDashboard';
 import { AdminAIToolsPanel, AdminTicketsPanel } from '../components/admin/AdminAITools';
+import UsersManager from '../components/admin/UsersManager';
 
 const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState('kb');
@@ -44,6 +45,7 @@ const AdminDashboard = () => {
 
   const tabs = [
     { id: 'kb', label: 'Knowledge Base', icon: '📚' },
+    { id: 'users', label: 'Users', icon: '' },
     { id: 'logs', label: 'Conversation Logs', icon: '💬' },
     { id: 'analytics', label: 'Analytics', icon: '📊' },
     { id: 'ai-tools', label: 'AI Insights & Eval', icon: '' },
@@ -163,6 +165,9 @@ const AdminDashboard = () => {
             }}
           />
         )}
+
+        {/* Users Management Tab */}
+        {activeTab === 'users' && <UsersManager />}
 
         {/* Office Handoff Tickets Tab */}
         {activeTab === 'tickets' && <AdminTicketsPanel />}

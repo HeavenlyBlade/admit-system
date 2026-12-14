@@ -170,4 +170,35 @@ export const updateTicket = async (id, payload) => {
   return response.data;
 };
 
+/**
+ * List user accounts
+ */
+export const listUsers = async (params = {}) => {
+  const response = await adminClient.get('/api/admin/users', { params });
+  return response.data;
+};
+
+/**
+ * Create a user account
+ */
+export const createUser = async (payload) => {
+  const response = await adminClient.post('/api/admin/users', payload);
+  return response.data;
+};
+
+/**
+ * Update a user account
+ */
+export const updateUser = async (id, payload) => {
+  const response = await adminClient.put(`/api/admin/users/${id}`, payload);
+  return response.data;
+};
+
+/**
+ * Delete a user account
+ */
+export const deleteUser = async (id) => {
+  await adminClient.delete(`/api/admin/users/${id}`);
+};
+
 export default adminClient;

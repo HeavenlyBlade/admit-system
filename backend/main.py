@@ -12,7 +12,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
-from routers import chat, admin, tickets, admin_ai
+from routers import chat, admin, tickets, admin_ai, admin_users
 from routers.auth import router as auth_router
 from routers.sessions import router as sessions_router
 from services.embeddings import load_model
@@ -112,6 +112,7 @@ app.add_middleware(
 # Register routers
 app.include_router(chat.router)
 app.include_router(admin.router)
+app.include_router(admin_users.router)
 app.include_router(tickets.router)
 app.include_router(admin_ai.router)
 app.include_router(auth_router, prefix="/api/auth")
