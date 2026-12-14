@@ -1,0 +1,3 @@
+Deployment trigger - Force Render to redeploy with auth routes
+Timestamp: 2026-12-19
+Commit: Includes auth routes (b992d1f) and CORS fixes
