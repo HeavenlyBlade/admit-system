@@ -11,6 +11,7 @@ from typing import List, Optional
 import json
 import logging
 import math
+import re
 
 from db.database import get_db
 from models.schemas import Message
@@ -153,23 +154,36 @@ Return ONLY valid JSON with keys:
             model=MODEL_NAME,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
-            max_tokens=450,
+            max_tokens=1024,
         )
         raw = completion.choices[0].message.content.strip()
-        # Extract JSON block if wrapped in markdown fences
+        # Extract JSON block if wrapped in markdown fences or surrounding text
         if "```" in raw:
             raw = raw.split("```")[1]
             if raw.startswith("json"):
                 raw = raw[4:]
-        data = json.loads(raw.strip())
+        match = re.search(r"\{.*\}", raw.strip(), re.DOTALL)
+        if not match:
+            raise ValueError("No JSON object in model output")
+        data = json.loads(match.group(0))
         return KBDraftResponse(
             title=str(data.get("title", payload.representative_query))[:255],
             suggested_department=str(data.get("suggested_department", "GENERAL"))[:20],
             content=str(data.get("content", "")),
         )
     except Exception as e:
-        logger.error(f"KB draft generation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Draft generation failed: {str(e)}")
+        logger.warning(f"KB draft JSON parse fallback for '{payload.representative_query}': {e}")
+        return KBDraftResponse(
+            title=payload.representative_query[:255],
+            suggested_department="GENERAL",
+            content=(
+                f"Information regarding: {payload.representative_query}\n\n"
+                "[VERIFY: Add official SACLI details, requirements, or office contact information here.]\n\n"
+                "For assistance, contact:\n"
+                "• Admissions / CCO: sacli.admission@gmail.com | 0985-922-8238\n"
+                "• Registrar's Office: sacli.registrar@gmail.com | (042) 710-5624 local 105"
+            ),
+        )
 
 
 # ============================================================================
@@ -278,7 +292,7 @@ Return ONLY valid JSON with keys:
                 model=MODEL_NAME,
                 messages=[{"role": "user", "content": judge_prompt}],
                 temperature=0.0,
-                max_tokens=200,
+                max_tokens=512,
             )
             raw = j_comp.choices[0].message.content.strip()
             if "```" in raw:

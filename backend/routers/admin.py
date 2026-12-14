@@ -264,7 +264,7 @@ async def delete_kb_entry(
     
     kb_entry.is_active = False
     kb_entry.updated_by = current_admin["user_id"]
-    kb_entry.updated_at = datetime.now(timezone.utc)
+    kb_entry.updated_at = datetime.utcnow()
     
     await db.commit()
     logger.info(f"Soft deleted KB entry ID: {kb_id}")
