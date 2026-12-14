@@ -9,6 +9,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from db.database import get_db
 from models.schemas import User
@@ -19,9 +21,11 @@ from auth.dependencies import get_current_user
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["User Auth"])
+limiter = Limiter(key_func=get_remote_address)
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
+@limiter.limit("3/minute")
 async def register(
     request: Request,
     user_data: UserCreate,
@@ -32,8 +36,6 @@ async def register(
     Returns JWT token and user information.
     Rate limited to 3 attempts per minute to prevent abuse.
     """
-    limiter = request.app.state.limiter
-    await limiter.check_limit("3/minute", key_func=lambda req: req.client.host)(request)
     try:
         # Check if username already exists
         result = await db.execute(select(User).where(User.username == user_data.username))
@@ -96,6 +98,7 @@ async def register(
 
 
 @router.post("/login", response_model=Token)
+@limiter.limit("5/minute")
 async def login(
     request: Request,
     credentials: UserLogin,
@@ -106,8 +109,6 @@ async def login(
     Returns JWT token and user information.
     Rate limited to 5 attempts per minute to prevent brute force attacks.
     """
-    limiter = request.app.state.limiter
-    await limiter.check_limit("5/minute", key_func=lambda req: req.client.host)(request)
     try:
         # Find user by username
         result = await db.execute(select(User).where(User.username == credentials.username))
