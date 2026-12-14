@@ -3,7 +3,7 @@
  */
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { authService } from '../services/authService';
+import { useAuth } from '../context/AuthContext';
 import AuthInput from '../components/AuthInput';
 
 const UserLoginPage = () => {
@@ -13,6 +13,7 @@ const UserLoginPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,7 +21,7 @@ const UserLoginPage = () => {
     setLoading(true);
 
     try {
-      const data = await authService.login(username, password, rememberMe);
+      const data = await login(username, password, rememberMe);
       
       // Check if user needs onboarding
       if (!data.user.education_level) {

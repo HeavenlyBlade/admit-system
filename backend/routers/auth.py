@@ -59,7 +59,7 @@ async def register(
         )
         
         db.add(new_user)
-        await db.flush()
+        await db.commit()
         await db.refresh(new_user)
         
         # Create JWT token (7-day expiration)
