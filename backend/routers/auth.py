@@ -3,8 +3,7 @@ User authentication router for ADMIT system.
 Handles username/password registration, login, and profile management.
 """
 import logging
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -122,8 +121,9 @@ async def login(
                 detail="Invalid username or password"
             )
         
-        # Update last login timestamp
-        user.updated_at = datetime.now(timezone.utc)
+        # Update last login timestamp (naive UTC to match TIMESTAMP WITHOUT TIME ZONE)
+        user.updated_at = datetime.utcnow()
+        await db.commit()
         
         # Create JWT token (7-day expiration)
         access_token = create_access_token(
@@ -183,10 +183,12 @@ async def update_profile(
     Requires valid JWT token in Authorization header.
     """
     try:
-        # Update education level
+        # Update education level (naive UTC to match TIMESTAMP WITHOUT TIME ZONE)
         if profile_data.education_level is not None:
             current_user.education_level = profile_data.education_level
-            current_user.updated_at = datetime.now(timezone.utc)
+            current_user.updated_at = datetime.utcnow()
+            await db.commit()
+            await db.refresh(current_user)
         
         logger.info(f"User profile updated: {current_user.username} (id={current_user.id})")
         

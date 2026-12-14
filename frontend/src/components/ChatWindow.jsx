@@ -2,6 +2,7 @@
  * ChatWindow - Main chat interface with video background
  */
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import MessageBubble from './MessageBubble';
 import TypingIndicator from './TypingIndicator';
@@ -20,6 +21,7 @@ const ChatWindow = ({ backButton }) => {
   const [error, setError] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
   // Stream responses token-by-token via SSE; can be toggled off to use the
   // regular (non-streaming) /api/chat endpoint.
@@ -29,28 +31,36 @@ const ChatWindow = ({ backButton }) => {
     () => !sessionStorage.getItem('admit_privacy_acknowledged')
   );
   const messagesEndRef = useRef(null);
+  const topicTriggeredRef = useRef(false);
 
-  const { user, token, logout, refreshUser } = useAuth();
+  const { user, token, logout } = useAuth();
 
-  // On mount: restore session or create new; also handle ?token= from OAuth redirect
+  const defaultDept =
+    user?.education_level === 'preschool' ||
+    user?.education_level === 'elementary' ||
+    user?.education_level === 'junior_high'
+      ? 'IBED'
+      : user?.education_level === 'senior_high'
+      ? 'SHS'
+      : 'HED';
+
+  // On mount: restore/create session and auto-launch ?topic= deep links from HomePage
   useEffect(() => {
-    // Handle OAuth token in URL
-    const params = new URLSearchParams(window.location.search);
-    const tokenParam = params.get('token');
-    if (tokenParam) {
-      localStorage.setItem('admit_user_token', tokenParam);
-      window.history.replaceState({}, '', window.location.pathname);
-      refreshUser();
+    let activeSid = localStorage.getItem('admit_session_id');
+    if (!activeSid) {
+      activeSid = uuidv4();
+      localStorage.setItem('admit_session_id', activeSid);
     }
+    setSessionId(activeSid);
 
-    // Restore or create session
-    const storedSessionId = localStorage.getItem('admit_session_id');
-    if (storedSessionId) {
-      setSessionId(storedSessionId);
-    } else {
-      const newSessionId = uuidv4();
-      setSessionId(newSessionId);
-      localStorage.setItem('admit_session_id', newSessionId);
+    const params = new URLSearchParams(window.location.search);
+    const topicParam = params.get('topic');
+    if (topicParam && !topicTriggeredRef.current) {
+      topicTriggeredRef.current = true;
+      window.history.replaceState({}, '', window.location.pathname);
+      setTimeout(() => {
+        handleSendMessage(topicParam, activeSid);
+      }, 150);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -58,8 +68,9 @@ const ChatWindow = ({ backButton }) => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
-  const handleSendMessage = async (messageText = inputText) => {
+  const handleSendMessage = async (messageText = inputText, explicitSessionId = null) => {
     if (!messageText.trim() || isLoading) return;
+    const activeSid = explicitSessionId || sessionId;
 
     const userMessage = {
       id: Date.now(),
@@ -80,7 +91,7 @@ const ChatWindow = ({ backButton }) => {
       let firstToken = true;
 
       try {
-        await sendMessageStream(messageText, sessionId, token,
+        await sendMessageStream(messageText, activeSid, token,
           (tokenText) => {
             if (firstToken) {
               firstToken = false;
@@ -140,7 +151,7 @@ const ChatWindow = ({ backButton }) => {
           ));
         } else {
           // Nothing streamed yet: fall back to the non-streaming endpoint.
-          await sendViaRegularEndpoint(messageText);
+          await sendViaRegularEndpoint(messageText, activeSid);
         }
       } finally {
         setIsLoading(false);
@@ -149,14 +160,15 @@ const ChatWindow = ({ backButton }) => {
     }
 
     // Non-streaming path
-    await sendViaRegularEndpoint(messageText);
+    await sendViaRegularEndpoint(messageText, activeSid);
   };
 
   // Helper: send a message through the non-streaming /api/chat endpoint and
   // append the bot response (also used as a streaming failure fallback).
-  const sendViaRegularEndpoint = async (messageText) => {
+  const sendViaRegularEndpoint = async (messageText, explicitSessionId = null) => {
     try {
-      const response = await sendMessage(messageText, sessionId, token);
+      const activeSid = explicitSessionId || sessionId;
+      const response = await sendMessage(messageText, activeSid, token);
       if (response.session_id && response.session_id !== sessionId) {
         setSessionId(response.session_id);
         localStorage.setItem('admit_session_id', response.session_id);
@@ -267,14 +279,18 @@ const ChatWindow = ({ backButton }) => {
         {/* Dark overlay */}
         <div className="absolute inset-0 bg-black/60 z-10" />
 
-        {/* Privacy notice banner — RA 10173 compliance placeholder */}
+        {/* Privacy notice banner — RA 10173 compliance */}
         {showPrivacyNotice && (
           <div className="relative z-30 flex items-center justify-between gap-3 bg-yellow-900/80 backdrop-blur-sm border-b border-yellow-400/30 px-4 py-2 text-sm text-yellow-100">
             <span>
               Your conversation may be stored to improve this service.{' '}
-              <a href="/privacy" className="underline hover:text-yellow-300 focus:outline-none focus:ring-1 focus:ring-yellow-300 rounded">
+              <button
+                type="button"
+                onClick={() => setPrivacyModalOpen(true)}
+                className="underline hover:text-yellow-300 focus:outline-none focus:ring-1 focus:ring-yellow-300 rounded"
+              >
                 See our Privacy Policy
-              </a>
+              </button>
               .
             </span>
             <button
@@ -330,11 +346,13 @@ const ChatWindow = ({ backButton }) => {
               <div className="flex items-center gap-2">
                 <div className="hidden sm:flex flex-col items-end">
                   <span className="text-white/90 text-sm font-medium">{user.username}</span>
-                  {user.education_level && (
-                    <span className="text-yellow-300/80 text-xs capitalize">
-                      {user.education_level.replace('_', ' ')}
-                    </span>
-                  )}
+                  <Link
+                    to="/onboarding"
+                    className="text-yellow-300/80 hover:text-yellow-300 text-xs capitalize transition"
+                    title="Change education level"
+                  >
+                    {user.education_level ? `${user.education_level.replace('_', ' ')} ✎` : 'Set level ✎'}
+                  </Link>
                 </div>
                 <button
                   onClick={() => {
@@ -415,6 +433,45 @@ const ChatWindow = ({ backButton }) => {
             })}
 
             {isLoading && <TypingIndicator />}
+
+            {/* Contextual E2E Follow-Up Chips after latest bot reply */}
+            {!isLoading &&
+              messages.length > 0 &&
+              messages[messages.length - 1]?.sender === 'bot' &&
+              !messages[messages.length - 1]?.streaming && (
+                <div className="flex flex-wrap gap-2 pl-9 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setToolsOpen(true)}
+                    className="text-xs px-3 py-1.5 rounded-full bg-yellow-500/20 hover:bg-yellow-500/30 border border-yellow-400/40 text-yellow-200 font-medium transition"
+                  >
+                    Open Checklist &amp; Tuition Tools
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendMessage(`What are the ${defaultDept} enrollment steps?`)}
+                    className="text-xs px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/80 transition"
+                  >
+                    Enrollment steps
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendMessage(`What scholarships are available for ${defaultDept}?`)}
+                    className="text-xs px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/80 transition"
+                  >
+                    Scholarships
+                  </button>
+                  <a
+                    href="https://sacli.edu.ph/admissions/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white/80 transition"
+                  >
+                    Apply at SACLI Portal ↗
+                  </a>
+                </div>
+              )}
+
             <div ref={messagesEndRef} />
           </div>
         </div>
@@ -511,7 +568,40 @@ const ChatWindow = ({ backButton }) => {
         isOpen={toolsOpen}
         onClose={() => setToolsOpen(false)}
         onAskAdmit={(q) => handleSendMessage(q)}
+        defaultLevel={defaultDept}
       />
+
+      {/* R.A. 10173 Privacy Policy Modal */}
+      {privacyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/20 text-white p-6 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-yellow-300">Data Privacy Notice (R.A. 10173)</h3>
+              <button
+                onClick={() => setPrivacyModalOpen(false)}
+                className="text-white/60 hover:text-white text-sm"
+                aria-label="Close privacy policy"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-white/80 leading-relaxed">
+              In compliance with the Data Privacy Act of 2012 (R.A. 10173), ADMIT stores anonymized
+              admissions inquiries to improve response accuracy and identify missing SACLI knowledge base topics.
+            </p>
+            <p className="text-xs text-white/70 leading-relaxed">
+              Phone numbers, email addresses, and 12-digit LRNs typed in chat are automatically redacted before logging,
+              and document pre-checks run locally in your browser without uploading files.
+            </p>
+            <button
+              onClick={() => setPrivacyModalOpen(false)}
+              className="w-full py-2 rounded-xl bg-yellow-400 text-slate-950 font-semibold text-sm hover:bg-yellow-300 transition"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 };

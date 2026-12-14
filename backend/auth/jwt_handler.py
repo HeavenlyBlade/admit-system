@@ -137,11 +137,12 @@ def get_current_user(
         
         username: str = payload.get("sub")
         user_id: int = payload.get("user_id")
+        role: str = payload.get("role")
         
-        if username is None or user_id is None:
+        if username is None or user_id is None or role not in ("admin", "superadmin"):
             raise credentials_exception
         
-        return {"sub": username, "user_id": user_id}
+        return {"sub": username, "user_id": user_id, "role": role}
         
     except JWTError:
         raise credentials_exception

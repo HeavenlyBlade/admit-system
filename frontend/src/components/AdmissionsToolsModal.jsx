@@ -5,7 +5,7 @@
  * 3. Program / Strand Matcher Quiz
  * 4. Client-Side Document Pre-Screener (zero server upload, R.A. 10173 safe)
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 const CHECKLIST_DATA = {
   HED: {
@@ -114,16 +114,23 @@ const PROGRAM_RECOMMENDATIONS = {
   },
 };
 
-const AdmissionsToolsModal = ({ isOpen, onClose, onAskAdmit }) => {
+const AdmissionsToolsModal = ({ isOpen, onClose, onAskAdmit, defaultLevel = 'HED' }) => {
   const [activeTool, setActiveTool] = useState('checklist');
 
   // Checklist state
-  const [level, setLevel] = useState('HED');
+  const [level, setLevel] = useState(defaultLevel);
   const [applicantType, setApplicantType] = useState('Freshman');
   const [checkedItems, setCheckedItems] = useState({});
 
   // Estimator state
-  const [estLevel, setEstLevel] = useState('HED');
+  const [estLevel, setEstLevel] = useState(defaultLevel);
+
+  useEffect(() => {
+    if (defaultLevel) {
+      setLevel(defaultLevel);
+      setEstLevel(defaultLevel);
+    }
+  }, [defaultLevel]);
   const [payMode, setPayMode] = useState('installment');
   const [gwa, setGwa] = useState('90');
   const [hasVoucher, setHasVoucher] = useState(false);

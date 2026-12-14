@@ -14,8 +14,9 @@ const ProtectedRoute = ({ children }) => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Authenticated but no education level set and not on onboarding page
-  if (!user?.education_level && location.pathname !== '/onboarding') {
+  // Authenticated but no education level set and not on onboarding page (unless skipped)
+  const skippedOnboarding = sessionStorage.getItem('admit_onboarding_skipped') === '1';
+  if (!user?.education_level && !skippedOnboarding && location.pathname !== '/onboarding') {
     return <Navigate to="/onboarding" replace />;
   }
 

@@ -1,33 +1,53 @@
 /**
- * HomePage - Primary landing page for ADMIT
+ * HomePage - Primary landing page for ADMIT with top nav,
+ * 4-step E2E admissions journey, and deep-linked quick-start cards.
  */
 import TransitionLink from '../components/TransitionLink';
 import { useAuth } from '../context/AuthContext';
+
+const LEVEL_LABELS = {
+  preschool: 'Preschool (IBED)',
+  elementary: 'Elementary (IBED)',
+  junior_high: 'Junior High (IBED)',
+  senior_high: 'Senior High (SHS)',
+  college: 'College (HED)',
+};
 
 const HomePage = () => {
   const { user, logout, isAuthenticated } = useAuth();
 
   const quickInfoCards = [
     {
-      icon: '📋',
       title: 'Admission Requirements',
-      desc: 'Learn what documents and qualifications you need to enroll at SACLI.',
+      desc: 'Check required documents for IBED, Senior High, College, or TESDA.',
+      topic: 'What are the admission requirements for SACLI?',
+      badge: 'Requirements',
     },
     {
-      icon: '📝',
       title: 'Enrollment Steps',
-      desc: 'Step-by-step guide through the SACLI enrollment process.',
+      desc: 'Follow the step-by-step SACLI enrollment and portal workflow.',
+      topic: 'What are the steps to enroll at SACLI?',
+      badge: 'Process',
     },
     {
-      icon: '🎓',
-      title: 'Scholarships',
-      desc: 'Discover available scholarship programs and financial assistance options.',
+      title: 'Scholarships & Aid',
+      desc: 'Explore academic merit grants, ESC vouchers, and CHED assistance.',
+      topic: 'What scholarships and financial assistance are available at SACLI?',
+      badge: 'Financial Aid',
     },
     {
-      icon: '📞',
-      title: 'Contact & Support',
-      desc: 'Get in touch with the SACLI admissions office for personalized help.',
+      title: 'Contact & Offices',
+      desc: 'Reach Registrar, Accounting, Scholarship, or Admissions directly.',
+      topic: 'How can I contact SACLI admissions, registrar, and accounting offices?',
+      badge: 'Support',
     },
+  ];
+
+  const journeySteps = [
+    { step: '01', title: 'Select Your Level', desc: 'Sign in and pick IBED, SHS, or College to tailor ADMIT.' },
+    { step: '02', title: 'Ask ADMIT (AI)', desc: 'Get verified, source-cited answers in English or Taglish.' },
+    { step: '03', title: 'Use Copilot Tools', desc: 'Tick off your checklist, estimate tuition, and pre-check docs.' },
+    { step: '04', title: 'Apply or Escalate', desc: 'Proceed to SACLI online admissions or send an office ticket.' },
   ];
 
   return (
@@ -44,90 +64,145 @@ const HomePage = () => {
       </video>
 
       {/* Dark overlay */}
-      <div className="absolute inset-0 bg-black/65 z-10" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/65 to-slate-950/90 z-10" />
 
       {/* Content */}
       <div className="relative z-20 flex flex-col min-h-screen">
+        {/* Top Navigation Bar */}
+        <header className="border-b border-white/10 backdrop-blur-md bg-black/30">
+          <div className="max-w-6xl mx-auto px-6 py-3.5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="/40THAnniv_Logo.png"
+                alt="SACLI Logo"
+                className="w-9 h-9 object-contain"
+              />
+              <div>
+                <span className="text-white font-bold tracking-wide text-base">ADMIT</span>
+                <span className="hidden sm:inline text-white/40 text-xs ml-2">
+                  St. Anne College Lucena, Inc.
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {isAuthenticated ? (
+                <>
+                  <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-xs text-white/80">
+                    <span className="w-2 h-2 rounded-full bg-green-400" />
+                    <span className="font-semibold text-white">{user?.username}</span>
+                    {user?.education_level && (
+                      <span className="text-yellow-300">
+                        ({LEVEL_LABELS[user.education_level] || user.education_level})
+                      </span>
+                    )}
+                  </div>
+                  <TransitionLink
+                    to="/onboarding"
+                    className="px-3 py-1.5 rounded-lg text-xs text-white/75 hover:text-white border border-white/15 hover:bg-white/10 transition"
+                  >
+                    Change Level
+                  </TransitionLink>
+                  <button
+                    onClick={logout}
+                    className="px-3 py-1.5 rounded-lg text-xs text-white/70 hover:text-red-300 border border-white/15 hover:border-red-400/40 transition"
+                  >
+                    Sign Out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <TransitionLink
+                    to="/login"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white/85 hover:text-white border border-white/20 hover:bg-white/10 transition"
+                  >
+                    Sign In
+                  </TransitionLink>
+                  <TransitionLink
+                    to="/register"
+                    className="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-900 bg-yellow-400 hover:bg-yellow-300 transition"
+                  >
+                    Sign Up
+                  </TransitionLink>
+                </>
+              )}
+            </div>
+          </div>
+        </header>
 
         {/* Hero Section */}
-        <section className="flex flex-col items-center justify-center flex-1 px-6 py-16 max-w-4xl mx-auto w-full text-center">
-          <img
-            src="/40THAnniv_Logo.png"
-            alt="SACLI Logo"
-            className="w-32 h-32 object-contain drop-shadow-xl mb-6"
-          />
-          <h1 className="text-7xl font-extrabold text-white tracking-tight mb-4 drop-shadow-lg">
+        <section className="flex flex-col items-center justify-center px-6 pt-14 pb-10 max-w-4xl mx-auto w-full text-center">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-yellow-500/15 border border-yellow-400/30 text-yellow-300 text-xs font-medium tracking-wide mb-6">
+            Grounded AI Admissions Copilot • SACLI
+          </div>
+          <h1 className="text-5xl sm:text-7xl font-extrabold text-white tracking-tight mb-4 drop-shadow-lg">
             ADMIT
           </h1>
-          <p className="text-yellow-300 text-sm tracking-widest uppercase mb-6">
-            SACLI Admissions Assistant
+          <p className="text-white/80 text-lg sm:text-xl max-w-2xl mb-8 leading-relaxed">
+            Your end-to-end guide to <span className="text-yellow-300 font-semibold">St. Anne College Lucena, Inc.</span> admissions — from personalized requirements and tuition estimates to verified answers.
           </p>
-          <p className="text-white/80 text-xl max-w-2xl mb-10 leading-relaxed">
-            Your AI-powered guide to SACLI admissions, enrollment, scholarships,
-            and everything you need to start your journey.
-          </p>
-          
-          <div className="flex flex-col sm:flex-row gap-4">
+
+          <div className="flex flex-col sm:flex-row gap-3.5 items-center">
             <TransitionLink
               to="/chat"
-              className="inline-block px-12 py-5 rounded-2xl font-bold text-lg text-white bg-gradient-to-r from-yellow-500 to-yellow-400 hover:from-yellow-400 hover:to-yellow-300 shadow-2xl transition-all hover:scale-105 active:scale-95"
+              className="px-10 py-4 rounded-2xl font-bold text-base text-slate-950 bg-gradient-to-r from-yellow-400 to-yellow-300 hover:from-yellow-300 hover:to-yellow-200 shadow-2xl transition-all hover:scale-105 active:scale-95"
             >
-              Start Chatting
+              {isAuthenticated ? 'Continue to Assistant →' : 'Start Guided Chat →'}
             </TransitionLink>
-            
-            {!isAuthenticated && (
-              <TransitionLink
-                to="/register"
-                className="inline-block px-12 py-5 rounded-2xl font-bold text-lg text-white backdrop-blur-md bg-white/10 border border-white/30 hover:bg-white/20 shadow-xl transition-all hover:scale-105 active:scale-95"
-              >
-                Sign Up
-              </TransitionLink>
-            )}
-            
-            {isAuthenticated && (
-              <div className="flex items-center gap-3 px-6 py-3 rounded-2xl backdrop-blur-md bg-white/10 border border-white/20">
-                <span className="text-white/80 text-sm">Signed in as</span>
-                <span className="text-yellow-300 font-semibold">{user.username}</span>
-              </div>
-            )}
+            <a
+              href="https://sacli.edu.ph/admissions/"
+              target="_blank"
+              rel="noreferrer"
+              className="px-8 py-4 rounded-2xl font-semibold text-base text-white backdrop-blur-md bg-white/10 border border-white/25 hover:bg-white/20 transition-all"
+            >
+              Official Admissions Portal ↗
+            </a>
           </div>
         </section>
 
-        {/* About Section */}
-        <section className="px-6 py-12">
-          <div className="max-w-3xl mx-auto">
-            <div className="backdrop-blur-md bg-white/10 border border-white/20 rounded-2xl p-8 shadow-xl text-center">
-              <h2 className="text-2xl font-bold text-white mb-4">What is ADMIT?</h2>
-              <p className="text-white/80 leading-relaxed">
-                ADMIT is an AI-powered admissions assistant built for{' '}
-                <span className="text-yellow-300 font-semibold">
-                  St. Anne College Lucena, Inc. (SACLI)
-                </span>. Ask about admission requirements, enrollment procedures,
-                programs offered, tuition fees, scholarships, and more — and get
-                instant, accurate answers anytime.
-              </p>
+        {/* 4-Step E2E Admissions Journey */}
+        <section className="px-6 py-6">
+          <div className="max-w-5xl mx-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {journeySteps.map((item) => (
+                <div
+                  key={item.step}
+                  className="backdrop-blur-md bg-white/5 border border-white/15 rounded-2xl p-4 flex flex-col gap-1.5"
+                >
+                  <span className="text-xs font-bold text-yellow-400 tracking-widest">
+                    STEP {item.step}
+                  </span>
+                  <h3 className="text-sm font-semibold text-white">{item.title}</h3>
+                  <p className="text-xs text-white/60 leading-relaxed">{item.desc}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
 
-        {/* Quick Info Cards */}
+        {/* Deep-Linked Quick Info Cards */}
         <section className="px-6 py-8">
           <div className="max-w-5xl mx-auto">
-            <h2 className="text-xl font-bold text-white/80 text-center mb-6 uppercase tracking-widest">
-              What can I help you with?
+            <h2 className="text-sm font-bold text-white/70 text-center mb-5 uppercase tracking-widest">
+              Start with a Topic
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {quickInfoCards.map((card) => (
                 <TransitionLink
                   key={card.title}
-                  to="/chat"
-                  className="block backdrop-blur-md bg-white/10 border border-white/20 rounded-2xl p-6 text-left hover:bg-white/20 transition-all hover:scale-105 active:scale-95 shadow-lg group"
+                  to={`/chat?topic=${encodeURIComponent(card.topic)}`}
+                  className="block backdrop-blur-md bg-white/10 border border-white/20 rounded-2xl p-5 text-left hover:bg-white/20 hover:border-yellow-400/40 transition-all hover:-translate-y-0.5 shadow-lg group"
                 >
-                  <div className="text-3xl mb-3">{card.icon}</div>
-                  <h3 className="text-white font-semibold mb-2 group-hover:text-yellow-300 transition-colors">
+                  <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-400/30 mb-3">
+                    {card.badge}
+                  </span>
+                  <h3 className="text-white font-semibold mb-1.5 group-hover:text-yellow-300 transition-colors">
                     {card.title}
                   </h3>
-                  <p className="text-white/60 text-sm leading-relaxed">{card.desc}</p>
+                  <p className="text-white/60 text-xs leading-relaxed mb-3">{card.desc}</p>
+                  <span className="text-xs font-medium text-yellow-300/80 group-hover:text-yellow-300">
+                    Ask ADMIT →
+                  </span>
                 </TransitionLink>
               ))}
             </div>
@@ -135,19 +210,19 @@ const HomePage = () => {
         </section>
 
         {/* Footer */}
-        <footer className="px-6 py-8 mt-auto">
-          <div className="max-w-5xl mx-auto border-t border-white/20 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <footer className="px-6 py-6 mt-auto">
+          <div className="max-w-6xl mx-auto border-t border-white/15 pt-5 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <img
                 src="/40THAnniv_Logo.png"
                 alt="SACLI"
-                className="w-8 h-8 object-contain"
+                className="w-7 h-7 object-contain"
               />
-              <span className="text-white/60 text-sm">
-                St. Anne College Lucena, Inc.
+              <span className="text-white/60 text-xs">
+                St. Anne College Lucena, Inc. • Diversion Rd., Brgy. Gulang-Gulang, Lucena City
               </span>
             </div>
-            <p className="text-white/40 text-sm">
+            <p className="text-white/40 text-xs">
               &copy; {new Date().getFullYear()} SACLI — ADMIT Admissions Assistant
             </p>
           </div>

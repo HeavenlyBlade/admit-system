@@ -20,8 +20,15 @@ export const authService = {
     });
     
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(errorText || 'Registration failed');
+      let msg = 'Registration failed';
+      try {
+        const errJson = await response.json();
+        msg = errJson.detail || msg;
+      } catch {
+        const errorText = await response.text();
+        if (errorText) msg = errorText;
+      }
+      throw new Error(msg);
     }
     
     const data = await response.json();

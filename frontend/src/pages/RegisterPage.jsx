@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '../services/authService';
+import { useAuth } from '../context/AuthContext';
 import AuthInput from '../components/AuthInput';
 
 const RegisterPage = () => {
@@ -14,6 +15,7 @@ const RegisterPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { refreshUser } = useAuth();
 
   const validatePassword = (password) => {
     if (password.length < 8) {
@@ -53,6 +55,7 @@ const RegisterPage = () => {
 
     try {
       await authService.register(username, password, email);
+      await refreshUser();
       // Always redirect to onboarding after registration
       navigate('/onboarding');
     } catch (err) {

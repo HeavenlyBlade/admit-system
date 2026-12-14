@@ -1,9 +1,9 @@
 /**
  * LoginPage - Admin authentication page with background video
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { login } from '../api/adminApi';
+import { login, isAuthenticated } from '../api/adminApi';
 
 const LoginPage = () => {
   const [username, setUsername] = useState('');
@@ -11,6 +11,12 @@ const LoginPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isAuthenticated()) {
+      navigate('/admin');
+    }
+  }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

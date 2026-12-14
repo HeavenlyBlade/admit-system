@@ -63,10 +63,22 @@ export const logout = () => {
 };
 
 /**
- * Check if user is authenticated
+ * Check if admin is authenticated and token is not expired
  */
 export const isAuthenticated = () => {
-  return !!localStorage.getItem('admit_admin_token');
+  const token = localStorage.getItem('admit_admin_token');
+  if (!token) return false;
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1]));
+    if (payload.exp && Date.now() / 1000 > payload.exp) {
+      localStorage.removeItem('admit_admin_token');
+      return false;
+    }
+    return true;
+  } catch {
+    localStorage.removeItem('admit_admin_token');
+    return false;
+  }
 };
 
 /**

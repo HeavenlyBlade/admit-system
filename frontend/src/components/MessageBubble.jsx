@@ -218,7 +218,7 @@ const MessageBubble = ({ message, user, sources, sessionId, userQuery }) => {
             />
           ) : user ? (
             <div className="w-7 h-7 rounded-full bg-yellow-500 flex items-center justify-center text-xs font-bold text-white">
-              {user.name?.charAt(0)?.toUpperCase() || 'Y'}
+              {(user.username || user.name)?.charAt(0)?.toUpperCase() || 'U'}
             </div>
           ) : (
             /* Anonymous user — small icon placeholder */
